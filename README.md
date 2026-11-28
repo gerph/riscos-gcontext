@@ -194,7 +194,9 @@ Build the example program, run it on RISC OS and update the picture above:
 
     riscos-amu -f MakefileExample,fe1 image
 
-Pushing a tag whose name starts with `v` makes the CI build a draft release.
+The CI builds the library and the example program for 64-bit and 32-bit
+systems, and runs the host tests. Pushing a tag whose name starts with `v`
+makes it create a draft release, if these succeed.
 
 ## Licence
 

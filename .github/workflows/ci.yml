@@ -16,6 +16,16 @@ on:
     branches: ["*"]
 
 jobs:
+  # Tests which run on the host, needing only a C compiler.
+  host-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the recording back end
+        run: make -C tests/host
+
   build-riscos:
     runs-on: ubuntu-latest
     container:
@@ -36,6 +46,12 @@ jobs:
         run: |
           riscos-amu
           riscos-amu export
+
+      # The example is only built, to check that it still compiles and links.
+      - name: Build the example program
+        run: |
+          riscos-amu -f MakefileExample,fe1 BUILD64=1
+          riscos-amu -f MakefileExample,fe1
 
       - name: Create archive of exports
         run: |
@@ -63,7 +79,7 @@ jobs:
           path: ${{ steps.version.outputs.leafname }}
 
   release:
-    needs: build-riscos
+    needs: [host-tests, build-riscos]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
