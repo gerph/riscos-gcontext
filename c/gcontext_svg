@@ -79,6 +79,7 @@ typedef struct gcontext_svg_path_s
     int32_t linewidth;
     gcontext_svg_linestyle_t linestyle;
     int32_t closed;
+    int32_t evenodd; /* Fill using the even-odd winding rule */
     size_t used;
     size_t allocated;
     gcontext_svg_point_t *points;
@@ -1048,6 +1049,9 @@ static void gcontext_svg_fill_start(gcontext_t *gc, colour_t fill_colour)
     svg->current_fill = gcontext_svg_new_path(fill_colour, (colour_t) COLOUR_NONE, gcontext_svg_linestyle_solid);
     if (svg->current_fill == NULL)
         return;
+    /* Subpaths inside others are holes, whichever way they are drawn, as in
+       the DrawFile back end */
+    svg->current_fill->data.path.evenodd = 1;
     svg->current_fillcolour = fill_colour;
 }
 
@@ -1655,6 +1659,12 @@ static int gcontext_svg_serialise_path(const gcontext_svg_object_t *object,
     if (!gcontext_svg_serial_addstr(serial, colourbuf) ||
         !gcontext_svg_serial_addstr(serial, "\""))
         return 0;
+
+    if (path->evenodd)
+    {
+        if (!gcontext_svg_serial_addstr(serial, " fill-rule=\"evenodd\""))
+            return 0;
+    }
 
     if (path->line != (colour_t) COLOUR_NONE)
     {
