@@ -1,0 +1,33 @@
+#!/usr/bin/env riscos-amu -f
+# Makefile for the example program, which draws a picture as an SVG file.
+#   riscos-amu -f MakefileExample,fe1 BUILD32=1
+#   riscos-amu -f MakefileExample,fe1 BUILD32=1 image
+# The 'image' target runs the program on RISC OS and updates the picture
+# used in the README (docs/images/example.svg).
+
+COMPONENT  = example_svg
+CLIBTYPE   = generic
+INCLUDES   =
+CDEFINES   =
+OBJS       = o.example_svg \
+             o.gcontext \
+             o.gcrecord \
+             o.font \
+             o.clipping \
+             o.border \
+             o.vdu5 \
+             o.vdushape \
+             o.vduimage \
+             o.screen \
+             o.gcontext_drawfile \
+             o.gcontext_svg
+LIBS       = ${CLIB}
+
+include LibraryCommand
+
+.PHONY: image
+image: all
+	riscos-build-run aif32 --command aif32.example_svg --return-file example_svg --return-to docs/images/example.svg
+
+#---------------------------------------------------------------------------
+# Dynamic dependencies:

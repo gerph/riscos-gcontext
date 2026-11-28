@@ -1,0 +1,97 @@
+/*******************************************************************
+ * File:        example_svg
+ * Purpose:     Example of drawing through a GContext, writing the
+ *              result as an SVG file. The image it makes is used in
+ *              the README.
+ * Author:      Gerph
+ ******************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "gcontext.h"
+#include "border.h"
+
+#define OUTPUT_FILE "example_svg"
+
+/*******************************************************************
+ Function:      draw
+ Description:   Draw the example picture. It only uses the context it
+                is given, so it works with any back end.
+                Coordinates are in OS units, with y increasing upwards.
+ Parameters:    gc-> graphics context to draw with
+ Returns:       none
+ ******************************************************************/
+static void draw(gcontext_t *gc)
+{
+    font_t font;
+
+    gc->rectangle_fill(gc, COLOUR_RGB(221, 221, 221), 0, 0, 640, 384);
+
+    /* Borders are given by their top left corner */
+    border_drawsimple(gc, bt_outset, 8,
+                      0, 384, 640, 384,
+                      COLOUR_RGB(255, 255, 255), COLOUR_RGB(119, 119, 119));
+    border_drawsimple(gc, bt_ridge, 8,
+                      32, 352, 576, 96,
+                      COLOUR_RGB(255, 255, 255), COLOUR_RGB(119, 119, 119));
+
+    font = gc->text_findfont(gc, "Trinity.Medium", 12 * 16, 12 * 16);
+    if (font != FONT_NONE)
+    {
+        gc->text_paintattrib(gc, font,
+                             32, 256, 608, 352,
+                             "Hello from GContext", GCONTEXT_ZEROTERM,
+                             COLOUR_NONE, COLOUR_RGB(0, 0, 0),
+                             FONTATTRIB_ALIGN_HCENTRE | FONTATTRIB_ALIGN_VCENTRE);
+        gc->text_losefont(gc, font);
+    }
+
+    gc->triangle_fill(gc, COLOUR_RGB(204, 0, 0), 96, 112, 192, 224, 288, 112);
+
+    /* Not every back end can fill paths */
+    if (gc->fill_start != NULL)
+    {
+        gc->fill_start(gc, COLOUR_RGB(0, 136, 0));
+        gc->fill_move(gc, 384, 112);
+        gc->fill_line(gc, 512, 112);
+        gc->fill_line(gc, 544, 176);
+        gc->fill_line(gc, 448, 224);
+        gc->fill_line(gc, 352, 176);
+        gc->fill_close(gc);
+        gc->fill_end(gc);
+    }
+
+    gc->line_start(gc, COLOUR_RGB(0, 0, 187));
+    gc->line_line(gc, 64, 80, 576, 80);
+    gc->line_dashed(gc, 64, 56, 576, 56);
+    gc->line_dotted(gc, 64, 32, 576, 32);
+    gc->line_end(gc);
+}
+
+
+int main(void)
+{
+    gcontext_t *gc = gcontext_initsvg(OUTPUT_FILE);
+    int32_t size;
+
+    if (gc == NULL)
+    {
+        fprintf(stderr, "Cannot create the SVG context\n");
+        return EXIT_FAILURE;
+    }
+
+    draw(gc);
+
+    size = gcontext_svg_finalise(gc);
+    gcontext_destroy(gc);
+
+    if (size < 0)
+    {
+        fprintf(stderr, "Cannot write %s\n", OUTPUT_FILE);
+        return EXIT_FAILURE;
+    }
+
+    printf("Written %s (%ld bytes)\n", OUTPUT_FILE, (long) size);
+    return EXIT_SUCCESS;
+}
