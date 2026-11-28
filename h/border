@@ -72,7 +72,8 @@ void border_drawsimple(gcontext_t *gc,
                          or COLOUR_NONE for no colour.
                edges = a block describing the size of the edges
                x,y,width,height = the thing that we're bordering,
-                                      top left corner
+                                      bottom left corner (unlike
+                                      border_draw and border_drawsimple)
  Returns:      none
  ******************************************************************/
 void border_drawfull(gcontext_t *gc,
