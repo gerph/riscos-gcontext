@@ -12,6 +12,7 @@
 #include "swis.h"
 #include "gcontext.h"
 #include "graphics.h"
+#include "vdustate.h"
 
 
 /* Define this to debug this file */
@@ -208,28 +209,50 @@ coords_t vdu5_paint(gcontext_t *gc, font_t fh, int x, int y,
   }
   if (gc->clipstate != cs_suppress)
   {
+      _kernel_oserror *err;
+      int prefixlen;
       dprintf("Baseline : %i, %i\n", x, y);
       dprintf("Font size : %i, %i\n", xsize, ysize);
       dprintf("Top left : %i, %i\n", x, y + (ysize * 28) / 32);
       move(x, y + (ysize * 28) / 32);
-      gcol(fg);
+      vdustate_setgcol(gc, fg);
       /* Convert to pixels from OS units */
       xsize = xsize >> xeig;
       ysize = ysize >> yeig;
-      seq[5] = (int)(xsize % 256);
-      seq[6] = (int)(xsize / 256);
-      seq[7] = (int)(ysize % 256);
-      seq[8] = (int)(ysize / 256);
-      if (strsize == 1)
+      if (vdustate_needvdu5size(gc, xsize, ysize))
       {
-          seq[11] = *str;
-          _swix(OS_WriteN, _INR(0,1), seq, 13);
+          /* VDU 5, then VDU 23,17,7 to set the character size */
+          seq[5] = (int)(xsize % 256);
+          seq[6] = (int)(xsize / 256);
+          seq[7] = (int)(ysize % 256);
+          seq[8] = (int)(ysize / 256);
+          prefixlen = 11;
       }
       else
       {
-          _swix(OS_WriteN, _INR(0,1), seq, 11);
-          _swix(OS_WriteN, _INR(0,1), str, strsize);
+          /* The size is already set, so only VDU 5 is needed */
+          prefixlen = 1;
+      }
+      if (strsize == 1)
+      {
+          char buffer[13];
+          memcpy(buffer, seq, prefixlen);
+          buffer[prefixlen] = *str;
+          buffer[prefixlen + 1] = 4;
+          err = _swix(OS_WriteN, _INR(0,1), buffer, prefixlen + 2);
+      }
+      else
+      {
+          err = _swix(OS_WriteN, _INR(0,1), seq, prefixlen);
+          if (!err)
+              err = _swix(OS_WriteN, _INR(0,1), str, strsize);
           _swix(OS_WriteI + 4, 0);
+      }
+      if (err)
+      {
+          /* We cannot be sure what was sent */
+          dprintf("FAILED: VDU 5 output: %s\n", err->errmess);
+          vdustate_invalidate(gc);
       }
   }
 

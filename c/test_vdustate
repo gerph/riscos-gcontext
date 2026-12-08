@@ -1,0 +1,171 @@
+/*******************************************************************
+ * File:        test_vdustate
+ * Purpose:     Draw a teletext-like screen through the screen back end,
+ *              to compare the SWIs it makes with and without the cache
+ *              of the VDU state
+ * Author:      Gerph
+ * Date:        08 Dec 2026
+ *
+ * Built by MakefileTestVDUState,fe1 and run as a command:
+ *
+ *   test_vdustate <fonts> [uncached]
+ *
+ *   <fonts>  = the argument for gcontext_initvdu: 0 for the system
+ *              font, 1 for the Font Manager, 2 for the Font Manager
+ *              falling back to the system font.
+ *   uncached = forget the cached state before every operation, which
+ *              makes the same SWIs as the library did before the
+ *              cache existed.
+ *
+ * Under Pyromaniac, run it with '--config timings.swi=yes' to have the
+ * number of calls of each SWI reported when the system exits.
+ *
+ * Define OLD_LIBRARY to build against a library which has no
+ * gcontext_invalidate; 'uncached' then makes no difference.
+ *
+ * The screen is drawn in the way a teletext renderer draws it: for each
+ * row, the background is filled in runs of one colour, then either a
+ * character is painted in each cell or, on graphics rows, the six blocks
+ * of each cell are filled.
+ ******************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "gcontext.h"
+
+#define COLUMNS         (40)
+#define ROWS            (25)
+#define CELL_WIDTH      (32)    /* OS units */
+#define CELL_HEIGHT     (36)    /* OS units */
+#define RUN_LENGTH      (8)     /* Cells in each run of background colour */
+#define FG_RUN_LENGTH   (10)    /* Cells in each run of foreground colour */
+#define GRAPHICS_ROWS   (4)     /* Every 4th row is a graphics row */
+
+static const colour_t colours[8] = {
+    COLOUR_RGB(0, 0, 0),
+    COLOUR_RGB(255, 0, 0),
+    COLOUR_RGB(0, 255, 0),
+    COLOUR_RGB(255, 255, 0),
+    COLOUR_RGB(0, 0, 255),
+    COLOUR_RGB(255, 0, 255),
+    COLOUR_RGB(0, 255, 255),
+    COLOUR_RGB(255, 255, 255)
+};
+
+static int uncached = 0;
+
+/*******************************************************************
+ Forget the cached state if we are emulating the library without it
+ ******************************************************************/
+static void before_operation(gcontext_t *gc)
+{
+#ifndef OLD_LIBRARY
+    if (uncached)
+        gcontext_invalidate(gc);
+#else
+    (void) gc;
+#endif
+}
+
+/*******************************************************************
+ Draw the six blocks of a graphics cell
+ ******************************************************************/
+static void draw_blocks(gcontext_t *gc, colour_t colour, int x, int top)
+{
+    int block;
+    int half = CELL_WIDTH / 2;
+    int third = CELL_HEIGHT / 3;
+    for (block = 0; block < 6; block++)
+    {
+        int bx = x + (block & 1) * half;
+        int by = top - (block / 2) * third;
+        before_operation(gc);
+        gc->rectangle_fill(gc, colour, bx, by - third, bx + half - 1, by - 1);
+    }
+}
+
+/*******************************************************************
+ Draw the whole screen
+ ******************************************************************/
+static void draw_screen(gcontext_t *gc, font_t font, int top)
+{
+    int row, col;
+    for (row = 0; row < ROWS; row++)
+    {
+        int y1 = top - row * CELL_HEIGHT - 1;
+        int y0 = top - (row + 1) * CELL_HEIGHT;
+
+        /* Background, in runs of one colour */
+        for (col = 0; col < COLUMNS; col += RUN_LENGTH)
+        {
+            colour_t bg = colours[((col / RUN_LENGTH) + row) % 2 ? 4 : 0];
+            before_operation(gc);
+            gc->rectangle_fill(gc, bg, col * CELL_WIDTH, y0,
+                               (col + RUN_LENGTH) * CELL_WIDTH - 1, y1);
+        }
+
+        for (col = 0; col < COLUMNS; col++)
+        {
+            colour_t bg = colours[((col / RUN_LENGTH) + row) % 2 ? 4 : 0];
+            colour_t fg = colours[1 + ((col / FG_RUN_LENGTH) + row) % 7];
+            int x = col * CELL_WIDTH;
+            if (row % GRAPHICS_ROWS == GRAPHICS_ROWS - 1)
+            {
+                draw_blocks(gc, fg, x, y1 + 1);
+            }
+            else
+            {
+                char c = (char)('A' + (col + row) % 26);
+                before_operation(gc);
+                gc->text_paintattrib(gc, font, x, y0, x + CELL_WIDTH - 1, y1,
+                                     &c, 1, bg, fg,
+                                     FONTATTRIB_ALIGN_HCENTRE | FONTATTRIB_ALIGN_VCENTRE);
+            }
+        }
+    }
+}
+
+int main(int argc, char *argv[])
+{
+    gcontext_t *gc;
+    font_t font;
+    int fonts;
+    int arg;
+
+    if (argc < 2)
+    {
+        printf("Syntax: test_vdustate <fonts> [uncached]\n");
+        return 1;
+    }
+    fonts = atoi(argv[1]);
+    for (arg = 2; arg < argc; arg++)
+    {
+        if (strcmp(argv[arg], "uncached") == 0)
+            uncached = 1;
+        else
+        {
+            printf("Unrecognised argument: %s\n", argv[arg]);
+            return 1;
+        }
+    }
+
+    gc = gcontext_initvdu(fonts);
+    if (gc == NULL)
+    {
+        printf("Could not create the screen context\n");
+        return 1;
+    }
+
+    /* Sizes as the teletext module chooses them, in 1/16 point */
+    font = gc->text_findfont(gc, "Corpus.Bold\\ELatin1",
+                             CELL_WIDTH * 16 * 48 / 90,
+                             CELL_HEIGHT * 16 * 32 / 90);
+
+    draw_screen(gc, font, ROWS * CELL_HEIGHT);
+
+    gc->text_losefont(gc, font);
+    gcontext_destroy(gc);
+    return 0;
+}

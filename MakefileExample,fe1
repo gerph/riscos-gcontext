@@ -18,6 +18,7 @@ OBJS       = o.example_svg \
              o.vdu5 \
              o.vdushape \
              o.vduimage \
+             o.vdustate \
              o.screen \
              o.gcontext_drawfile \
              o.gcontext_svg
