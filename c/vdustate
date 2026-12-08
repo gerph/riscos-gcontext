@@ -1,0 +1,212 @@
+/*******************************************************************
+ * File:        vdustate
+ * Purpose:     Cache of the VDU output state set by the screen back end
+ * Author:      Gerph
+ * Date:        08 Dec 2026
+ ******************************************************************/
+
+#include <stdlib.h>
+#include <stdio.h>
+#include "swis.h"
+
+#ifdef FORTIFY
+#include "fortify.h"
+#endif
+
+#include "gcontext.h"
+#include "graphics.h"
+#include "vdustate.h"
+
+/* Define this to debug this file */
+//#undef DEBUG
+//#define DEBUG
+
+#ifdef DEBUG
+#define dprintf if (1) _swix(0x104,0), printf
+#else
+#define dprintf if (0) _swix(0x104,0), printf
+#endif
+
+
+/*************************************************** Gerph *********
+ Function:      vdustate_backend_destroy
+ Description:   Release the state cache of a screen graphics context
+ Parameters:    gc-> graphics context
+ Returns:       none
+ ******************************************************************/
+static void vdustate_backend_destroy(gcontext_t *gc)
+{
+    free(gc->backend_private);
+    gc->backend_private = NULL;
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_get
+ Description:   Find the state cache of a graphics context
+ Parameters:    gc-> graphics context
+ Returns:       pointer to the state, or NULL if the context has none
+                (the caller must then set the state every time)
+ ******************************************************************/
+static vdustate_t *vdustate_get(gcontext_t *gc)
+{
+    /* Only a context we attached to owns its private data as a vdustate_t */
+    if (gc->backend_destroy != vdustate_backend_destroy)
+        return NULL;
+    return (vdustate_t *)gc->backend_private;
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_backend_invalidate
+ Description:   Back end entry for gcontext_invalidate
+ Parameters:    gc-> graphics context
+ Returns:       none
+ ******************************************************************/
+static void vdustate_backend_invalidate(gcontext_t *gc)
+{
+    vdustate_invalidate(gc);
+}
+
+
+/*************************************************** Gerph *********
+ Function:      vdustate_attach
+ Description:   Give a screen graphics context a state cache, and the
+                back end calls which manage it
+ Parameters:    gc-> graphics context
+ Returns:       true if attached, false if no memory
+ ******************************************************************/
+bool vdustate_attach(gcontext_t *gc)
+{
+    vdustate_t *state = calloc(1, sizeof(*state));
+    if (state == NULL)
+        return false;
+
+    gc->backend_private = state;
+    gc->backend_destroy = vdustate_backend_destroy;
+    gc->backend_invalidate = vdustate_backend_invalidate;
+    /* calloc leaves every part of the cache invalid */
+    return true;
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_invalidate
+ Description:   Forget all of the cached VDU state
+ Parameters:    gc-> graphics context
+ Returns:       none
+ ******************************************************************/
+void vdustate_invalidate(gcontext_t *gc)
+{
+    vdustate_t *state = vdustate_get(gc);
+    if (state == NULL)
+        return;
+
+    dprintf("vdustate: invalidate\n");
+    state->gcol_valid = false;
+    state->fontcolours_valid = false;
+    state->vdu5size_valid = false;
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_setgcol
+ Description:   Set the graphics foreground colour, unless it is known
+                to be set already
+ Parameters:    gc-> graphics context
+                colour = the colour to set
+ Returns:       none
+ ******************************************************************/
+void vdustate_setgcol(gcontext_t *gc, colour_t colour)
+{
+    vdustate_t *state = vdustate_get(gc);
+    _kernel_oserror *err;
+
+    if (state != NULL && state->gcol_valid && state->gcol == colour)
+        return;
+
+    err = gcol(colour);
+    if (state != NULL)
+    {
+        /* If the colour could not be set, we do not know what is set */
+        state->gcol_valid = (err == NULL);
+        state->gcol = colour;
+    }
+    if (err)
+        dprintf("vdustate: FAILED: ColourTrans_SetGCOL %08lx: %s\n",
+                (unsigned long)colour, err->errmess);
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_forgetgcol
+ Description:   Forget the cached graphics colour, because something
+                has changed it other than vdustate_setgcol
+ Parameters:    gc-> graphics context
+ Returns:       none
+ ******************************************************************/
+void vdustate_forgetgcol(gcontext_t *gc)
+{
+    vdustate_t *state = vdustate_get(gc);
+    if (state != NULL)
+        state->gcol_valid = false;
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_setfontcolours
+ Description:   Set the font colours for a font, unless they are known
+                to be set already
+ Parameters:    gc-> graphics context
+                handle = the Font Manager handle
+                bg = the background colour
+                fg = the foreground colour
+ Returns:       none
+ ******************************************************************/
+void vdustate_setfontcolours(gcontext_t *gc, int32_t handle,
+                             colour_t bg, colour_t fg)
+{
+#define FONTCOLOURS_MAXOFFSET (14)  /* Anti-aliasing colours to use */
+    vdustate_t *state = vdustate_get(gc);
+    _kernel_oserror *err;
+
+    if (state != NULL && state->fontcolours_valid &&
+        state->fontcolours_handle == handle &&
+        state->fontcolours_bg == bg &&
+        state->fontcolours_fg == fg)
+        return;
+
+    err = _swix(ColourTrans_SetFontColours, _INR(0,3),
+                handle, bg, fg, FONTCOLOURS_MAXOFFSET);
+    if (state != NULL)
+    {
+        state->fontcolours_valid = (err == NULL);
+        state->fontcolours_handle = handle;
+        state->fontcolours_bg = bg;
+        state->fontcolours_fg = fg;
+    }
+    if (err)
+        dprintf("vdustate: FAILED: ColourTrans_SetFontColours: %s\n",
+                err->errmess);
+}
+
+/*************************************************** Gerph *********
+ Function:      vdustate_needvdu5size
+ Description:   Decide whether the VDU 5 character size must be sent,
+                and record it as sent if so
+ Parameters:    gc-> graphics context
+                xsize = character width in pixels
+                ysize = character height in pixels
+ Returns:       true if the caller must send the size, false if it is
+                known to be set already
+ ******************************************************************/
+bool vdustate_needvdu5size(gcontext_t *gc, uint32_t xsize, uint32_t ysize)
+{
+    vdustate_t *state = vdustate_get(gc);
+    if (state == NULL)
+        return true;
+
+    if (state->vdu5size_valid &&
+        state->vdu5size_x == xsize &&
+        state->vdu5size_y == ysize)
+        return false;
+
+    state->vdu5size_valid = true;
+    state->vdu5size_x = xsize;
+    state->vdu5size_y = ysize;
+    return true;
+}

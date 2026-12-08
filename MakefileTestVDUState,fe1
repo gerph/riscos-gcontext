@@ -1,0 +1,29 @@
+#!/usr/bin/env riscos-amu -f
+# Makefile for the test of the cached VDU state, run on RISC OS.
+#   riscos-amu -f MakefileTestVDUState,fe1
+#   riscos-run --config graphics.implementation=cairo --config timings.swi=yes \
+#              --command "aif32.test_vdustate 0"
+
+COMPONENT  = test_vdustate
+CLIBTYPE   = generic
+INCLUDES   =
+CDEFINES   =
+OBJS       = o.test_vdustate \
+             o.gcontext \
+             o.gcrecord \
+             o.font \
+             o.clipping \
+             o.border \
+             o.vdu5 \
+             o.vdushape \
+             o.vduimage \
+             o.vdustate \
+             o.screen \
+             o.gcontext_drawfile \
+             o.gcontext_svg
+LIBS       = ${CLIB}
+
+include LibraryCommand
+
+#---------------------------------------------------------------------------
+# Dynamic dependencies:

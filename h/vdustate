@@ -1,0 +1,103 @@
+/*******************************************************************
+ * File:        vdustate
+ * Purpose:     Cache of the VDU output state set by the screen back end
+ * Author:      Gerph
+ * Date:        08 Dec 2026
+ *
+ * The screen back end sets the graphics colour, the font colours and
+ * the VDU 5 character size before almost every operation. Setting
+ * them is expensive (ColourTrans has to find the colour in the mode),
+ * and successive operations very often use the same values. This
+ * cache remembers what was last set, so that the calls can be skipped
+ * when nothing has changed.
+ *
+ * The state is global to the VDU system, so anything outside the
+ * context may change it. The cache is only forgotten when the client
+ * calls gcontext_invalidate(), or when the back end itself does
+ * something which may have changed the state.
+ ******************************************************************/
+
+#ifndef VDUSTATE_H
+#define VDUSTATE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "gcontext.h"
+
+typedef struct vdustate_s {
+    bool     gcol_valid;            /* gcol holds the graphics colour last set */
+    colour_t gcol;
+
+    bool     fontcolours_valid;     /* fontcolours_* hold the font colours last set */
+    int32_t  fontcolours_handle;
+    colour_t fontcolours_bg;
+    colour_t fontcolours_fg;
+
+    bool     vdu5size_valid;        /* vdu5size_* hold the VDU 5 character size last set */
+    uint32_t vdu5size_x;            /* in pixels */
+    uint32_t vdu5size_y;            /* in pixels */
+} vdustate_t;
+
+
+/*************************************************** Gerph *********
+ Function:      vdustate_attach
+ Description:   Give a screen graphics context a state cache, and the
+                back end calls which manage it
+ Parameters:    gc-> graphics context
+ Returns:       true if attached, false if no memory
+ ******************************************************************/
+bool vdustate_attach(gcontext_t *gc);
+
+/*************************************************** Gerph *********
+ Function:      vdustate_invalidate
+ Description:   Forget all of the cached VDU state
+ Parameters:    gc-> graphics context
+ Returns:       none
+ ******************************************************************/
+void vdustate_invalidate(gcontext_t *gc);
+
+/*************************************************** Gerph *********
+ Function:      vdustate_setgcol
+ Description:   Set the graphics foreground colour, unless it is known
+                to be set already
+ Parameters:    gc-> graphics context
+                colour = the colour to set
+ Returns:       none
+ ******************************************************************/
+void vdustate_setgcol(gcontext_t *gc, colour_t colour);
+
+/*************************************************** Gerph *********
+ Function:      vdustate_forgetgcol
+ Description:   Forget the cached graphics colour, because something
+                has changed it other than vdustate_setgcol
+ Parameters:    gc-> graphics context
+ Returns:       none
+ ******************************************************************/
+void vdustate_forgetgcol(gcontext_t *gc);
+
+/*************************************************** Gerph *********
+ Function:      vdustate_setfontcolours
+ Description:   Set the font colours for a font, unless they are known
+                to be set already
+ Parameters:    gc-> graphics context
+                handle = the Font Manager handle
+                bg = the background colour
+                fg = the foreground colour
+ Returns:       none
+ ******************************************************************/
+void vdustate_setfontcolours(gcontext_t *gc, int32_t handle,
+                             colour_t bg, colour_t fg);
+
+/*************************************************** Gerph *********
+ Function:      vdustate_needvdu5size
+ Description:   Decide whether the VDU 5 character size must be sent,
+                and record it as sent if so
+ Parameters:    gc-> graphics context
+                xsize = character width in pixels
+                ysize = character height in pixels
+ Returns:       true if the caller must send the size, false if it is
+                known to be set already
+ ******************************************************************/
+bool vdustate_needvdu5size(gcontext_t *gc, uint32_t xsize, uint32_t ysize);
+
+#endif

@@ -16,6 +16,7 @@
 #include "vdushape.h"
 #include "vduimage.h"
 #include "clipping.h"
+#include "vdustate.h"
 
 /* Define this to debug printed output */
 //#undef DEBUG
@@ -117,6 +118,13 @@ gcontext_t *gcontext_initvdu(int fonts)
     gc->image_plot_data = gcontext_vdu_image_plot_data;
     gc->tile_fill = gcontext_vdu_tile_fill;
 
+    /* Remember the colours and sizes we set, so they are not set again */
+    if (!vdustate_attach(gc))
+    {
+        free(gc);
+        return NULL;
+    }
+
     return gc;
 }
 
@@ -135,4 +143,19 @@ void gcontext_destroy(struct gcontext_s *gc)
         gc->backend_destroy(gc);
 
     free(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:     gcontext_invalidate
+ Description:  Forget any output state the context has cached
+ Parameters:   gc-> graphics context
+ Returns:      none
+ ******************************************************************/
+void gcontext_invalidate(struct gcontext_s *gc)
+{
+    if (gc == NULL)
+        return;
+
+    if (gc->backend_invalidate != NULL)
+        gc->backend_invalidate(gc);
 }

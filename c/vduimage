@@ -14,6 +14,7 @@
 #include "gcontext.h"
 #include "screen.h"
 #include "vduimage.h"
+#include "vdustate.h"
 
 /* ImageFileRender isn't in the standard swis.h, so its SWI number is
    defined locally - see
@@ -42,12 +43,13 @@ typedef struct {
  Function:     image_plot
  Description:  Renders in-memory image data into a box, via
                ImageFileRender_Render
- Parameters:   filetype = RISC OS filetype data is
+ Parameters:   gc-> graphics context
+               filetype = RISC OS filetype data is
                data, length = image data
                x0,y0,x1,y1 = box to plot into
  Returns:      true if plotted, false if declined or failed
  ******************************************************************/
-static bool image_plot(gcontext_filetype_t filetype, const void *data, size_t length,
+static bool image_plot(gcontext_t *gc, gcontext_filetype_t filetype, const void *data, size_t length,
                        int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
     ifr_fitblock_t fit;
@@ -59,13 +61,15 @@ static bool image_plot(gcontext_filetype_t filetype, const void *data, size_t le
     err = _swix(ImageFileRender_Render, _INR(0, 8),
                IFR_TRANSFORMTYPE_SIZE | IFR_FLAG_RETURN_OSUNITS,
                filetype, data, length, 0, 0, x0, y0, &fit);
+    /* The renderer may have set colours of its own */
+    vdustate_invalidate(gc);
     return err == NULL;
 }
 
 /*************************************************** Gerph *********
  Function:     gcontext_vdu_image_plot_data
  Description:  Plot an in-memory image into a box, via ImageFileRender
- Parameters:   gc-> graphics context, unused
+ Parameters:   gc-> graphics context
                filetype = RISC OS filetype data is
                data, length = image data
                x0,y0,x1,y1 = box to plot into
@@ -75,10 +79,9 @@ bool gcontext_vdu_image_plot_data(gcontext_t *gc, gcontext_filetype_t filetype,
                                   const void *data, size_t length,
                                   int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
-    (void) gc;
     if (data == NULL || length == 0)
         return false;
-    return image_plot(filetype, data, length, x0, y0, x1, y1);
+    return image_plot(gc, filetype, data, length, x0, y0, x1, y1);
 }
 
 /*************************************************** Gerph *********
@@ -86,7 +89,7 @@ bool gcontext_vdu_image_plot_data(gcontext_t *gc, gcontext_filetype_t filetype,
  Description:  Plot an image file into a box, via ImageFileRender.
                ImageFileRender_Render only takes in-memory data, so
                the whole file is read into memory first.
- Parameters:   gc-> graphics context, unused
+ Parameters:   gc-> graphics context
                filetype = RISC OS filetype filename is
                filename = image file to render
                x0,y0,x1,y1 = box to plot into
@@ -101,7 +104,6 @@ bool gcontext_vdu_image_plot_file(gcontext_t *gc, gcontext_filetype_t filetype,
     long size;
     void *buffer;
     bool ok;
-    (void) gc;
     if (filename == NULL)
         return false;
     fh = fopen(filename, "rb");
@@ -125,7 +127,7 @@ bool gcontext_vdu_image_plot_file(gcontext_t *gc, gcontext_filetype_t filetype,
         return false;
     }
     fclose(fh);
-    ok = image_plot(filetype, buffer, (size_t) size, x0, y0, x1, y1);
+    ok = image_plot(gc, filetype, buffer, (size_t) size, x0, y0, x1, y1);
     free(buffer);
     return ok;
 }

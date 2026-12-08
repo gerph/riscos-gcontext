@@ -18,6 +18,7 @@
 #include "font.h"
 #include "vdu5.h"
 #include "gcontext.h"
+#include "vdustate.h"
 
 /* Define this to debug this file */
 #undef DEBUG
@@ -141,6 +142,8 @@ coords_t font_paint(gcontext_t *gc, font_t font, int x, int y,
         _swix(OS_Plot,_INR(0,2),4,x,y+28-2);
         _swix(OS_WriteN,_INR(0,1),str,len);
         _swix(0x104,0);
+        /* The colour was set without the cache */
+        vdustate_forgetgcol(gc);
     }
     end.x = x + len * 16;
     end.y = y;
@@ -149,8 +152,7 @@ coords_t font_paint(gcontext_t *gc, font_t font, int x, int y,
   {
     if (gc->clipstate != cs_suppress)
     {
-        _swix(ColourTrans_SetFontColours,_INR(0,3), font->handle,
-                                                    bg,fg, 14);
+        vdustate_setfontcolours(gc, font->handle, bg, fg);
         err = _swix(Font_Paint, _INR(0,7)|_OUTR(3,4),
                                 font->handle, str,
                                 (1<<8) | (1<<7) | (1<<4) | (1<<11),

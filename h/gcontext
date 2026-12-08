@@ -183,6 +183,9 @@ typedef struct gcontext_s {
     void (*backend_destroy)(struct gcontext_s *gc);
     int32_t (*backend_finalise)(struct gcontext_s *gc);
     int32_t (*backend_datasize)(struct gcontext_s *gc);
+    /* Forget any output state the backend has cached; NULL if it caches none.
+       Called through gcontext_invalidate. */
+    void (*backend_invalidate)(struct gcontext_s *gc);
 
     /* Private information */
     bbox_t clipping;
@@ -320,5 +323,22 @@ struct gcontext_s *gcontext_initrecord(void);
  Returns:      none
  ******************************************************************/
 void gcontext_destroy(struct gcontext_s *gc);
+
+/*************************************************** Gerph *********
+ Function:     gcontext_invalidate
+ Description:  Forget any output state the context has cached. The
+               screen backend remembers the graphics colour, the font
+               colours and the VDU 5 character size which it last set,
+               and does not set them again while they are unchanged.
+               That state belongs to the whole VDU system, so the
+               context cannot see anything else changing it. Call this
+               at the start of each redraw, and whenever other code may
+               have drawn, or changed the mode or palette, since the
+               context last drew. Other backends cache nothing, and
+               this does nothing for them.
+ Parameters:   gc-> graphics context
+ Returns:      none
+ ******************************************************************/
+void gcontext_invalidate(struct gcontext_s *gc);
 
 #endif

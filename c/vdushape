@@ -12,6 +12,7 @@
 #include "gcontext.h"
 #include "graphics.h"
 #include "vdushape.h"
+#include "vdustate.h"
 
 /* Define this to debug printed output */
 //#undef DEBUG
@@ -52,7 +53,7 @@ void gcontext_vdu_rectfill(gcontext_t *gc,
       line(x0,y1,x1,y0);
       line_end();
 #else
-      gcol(colour);
+      vdustate_setgcol(gc, colour);
       rect(x0,y0,x1,y1);
 #endif
   }
@@ -74,7 +75,7 @@ void gcontext_vdu_trifill(gcontext_t *gc,
 {
   if (gc->clipstate != cs_suppress)
   {
-      gcol(colour);
+      vdustate_setgcol(gc, colour);
       move(x0,y0);
       move(x1,y1);
       tri(x2,y2);
@@ -90,7 +91,7 @@ void gcontext_vdu_trifill(gcontext_t *gc,
  ******************************************************************/
 void gcontext_vdu_linestart(gcontext_t *gc, colour_t colour)
 {
-  gcol(colour);
+  vdustate_setgcol(gc, colour);
 }
 
 /*************************************************** Gerph *********
@@ -162,7 +163,7 @@ void gcontext_vdu_fill_start(gcontext_t *gc, colour_t fill_colour)
 {
   if (gc->clipstate != cs_suppress)
   {
-      gcol(fill_colour);
+      vdustate_setgcol(gc, fill_colour);
   }
 }
 void gcontext_vdu_fill_move(gcontext_t *gc, int x, int y)

@@ -130,6 +130,14 @@ For the screen, `fonts` selects how text is drawn: `0` uses the system font,
 `1` uses the Font Manager, and `2` uses the Font Manager but falls back to the
 system font if a font is not available.
 
+The screen back end remembers the graphics colour, the font colours and the
+VDU 5 character size which it last set, and does not set them again while they
+are unchanged, which saves many slow calls when a screen is drawn in a few
+colours. These belong to the whole VDU system, so the context cannot tell when
+something else changes them: call `gcontext_invalidate(gc)` at the start of
+each redraw, and whenever other code may have drawn, or changed the mode or
+palette, since the context last drew. Other back ends ignore the call.
+
 The DrawFile back end also has `_scaled` forms of its calls, which scale and
 move the output. With a memory output, pass a `NULL` buffer to find the size
 needed (`gcontext_drawfile_datasize(gc)` or `gcontext_svg_datasize(gc)`).
@@ -189,6 +197,14 @@ Run the tests of the recording back end, on the host and then on RISC OS:
     make -C tests/host
     riscos-amu -f MakefileTestRecord,fe1
     riscos-build-run aif32 --command aif32.test_record
+
+Count the SWIs the screen back end makes for a teletext-like screen, with the
+cached state (`0` for the system font, `2` for the Font Manager; add `uncached`
+to forget the state before every operation, as the library did before 0.11):
+
+    riscos-amu -f MakefileTestVDUState,fe1
+    riscos-run --config graphics.implementation=cairo --config timings.swi=yes \
+               --command "aif32.test_vdustate 2"
 
 Build the example program, run it on RISC OS and update the picture above:
 
