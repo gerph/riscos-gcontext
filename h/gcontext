@@ -17,12 +17,22 @@
 #define FONTATTRIB_ALIGN_HLEFT   (0<<0)
 #define FONTATTRIB_ALIGN_HCENTRE (1<<0)
 #define FONTATTRIB_ALIGN_HRIGHT  (2<<0)
+#define FONTATTRIB_ALIGN_HORIGIN (3<<0) /* x is the origin of the string */
 #define FONTATTRIB_ALIGN_HMASK   (3<<0)
 #define FONTATTRIB_ALIGN_VTOP    (0<<2)
 #define FONTATTRIB_ALIGN_VCENTRE (1<<2)
 #define FONTATTRIB_ALIGN_VBOTTOM (2<<2)
+#define FONTATTRIB_ALIGN_VBASELINE (3<<2) /* y is the baseline of the string */
 #define FONTATTRIB_ALIGN_VMASK   (3<<2)
 #define FONTATTRIB_UNDERLINE     (1<<4)
+/* Paint the string at its origin on the baseline, (x,y), like text_paint.
+   Without FONTATTRIB_UNDERLINE the string is not measured, so the end
+   position returned is the one text_paint returns. */
+#define FONTATTRIB_ALIGN_BASELINE (FONTATTRIB_ALIGN_HORIGIN | FONTATTRIB_ALIGN_VBASELINE)
+/* The background is already filled with the background colour, so the
+   anti-aliased text need not be blended with the screen. Only the screen
+   back end uses this, where it is faster; others ignore it. */
+#define FONTATTRIB_NOBLEND       (1<<5)
 
 #define COLOUR_NONE (0xFFFFFFFFlu)
 #define COLOUR_RGB(r,g,b) ((((uint32_t)(r))<<8) | (((uint32_t)(g))<<16) | (((uint32_t)(b))<<24))

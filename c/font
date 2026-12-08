@@ -37,6 +37,14 @@
 #define FONT_OSTOX(x) ((x)*Font_OSUnit)
 #define FONT_OSTOY(x) ((x)*Font_OSUnit)
 
+/* Font_Paint R2 bit 11: blend the anti-aliased text with the screen
+   (font_BLEND_FONT in OSLib) */
+#define FONT_PAINT_BLEND (1<<11)
+
+static coords_t font_paintblend(gcontext_t *gc, font_t font, int x, int y,
+                                colour_t bg, colour_t fg,
+                                const char *str, int len, int blend);
+
 struct font_s {
     int32_t handle;
     int32_t xsize, ysize;
@@ -127,6 +135,29 @@ coords_t font_paint(gcontext_t *gc, font_t font, int x, int y,
                     colour_t bg, colour_t fg,
                     const char *str, int len)
 {
+  return font_paintblend(gc, font, x, y, bg, fg, str, len, 1);
+}
+
+
+/*************************************************** Gerph *********
+ Function:     font_paintblend
+ Description:  Paint our font somewhere, choosing whether to blend
+ Parameters:   gc-> graphics context
+               font = the font handle
+               x = the x position to plot at (OS units)
+               y = the y position to plot at (OS units)
+                   (of the left base line)
+               bg,fg = colours to use
+               str-> the string to plot
+               len = the number of characters to plot, or -1 for all
+               blend = 1 to blend the text with the screen, 0 if the
+                       background is already filled with bg
+ Returns:      coords_t for the end position
+ ******************************************************************/
+static coords_t font_paintblend(gcontext_t *gc, font_t font, int x, int y,
+                                colour_t bg, colour_t fg,
+                                const char *str, int len, int blend)
+{
   _kernel_oserror *err;
   coords_t end = {0};
   if (len==-1)
@@ -155,7 +186,8 @@ coords_t font_paint(gcontext_t *gc, font_t font, int x, int y,
         vdustate_setfontcolours(gc, font->handle, bg, fg);
         err = _swix(Font_Paint, _INR(0,7)|_OUTR(3,4),
                                 font->handle, str,
-                                (1<<8) | (1<<7) | (1<<4) | (1<<11),
+                                (1<<8) | (1<<7) | (1<<4) |
+                                (blend ? FONT_PAINT_BLEND : 0),
                                 x, y, NULL, NULL, len,
                                 &end.x, &end.y);
         if (err)
@@ -330,6 +362,20 @@ coords_t font_paintattrib(gcontext_t *gc, font_t font,
   int32_t x,y;
   coords_t end = {0};
 
+  if ((attrib & FONTATTRIB_ALIGN_BASELINE) == FONTATTRIB_ALIGN_BASELINE &&
+      !(attrib & FONTATTRIB_UNDERLINE))
+  {
+    /* Painted where it was given, so there's nothing to measure */
+    if (gc->clipstate == cs_suppress)
+    {
+      end.x = x0;
+      end.y = y0;
+      return end;
+    }
+    return font_paintblend(gc, font, x0, y0, bg, fg, str, strsize,
+                           (attrib & FONTATTRIB_NOBLEND) ? 0 : 1);
+  }
+
   font_getstringsize(gc, font, &bounds, -1, str, strsize, 0);
   strwidth = bounds.lbearing + bounds.rbearing + bounds.xoffset;
   strheight = bounds.ascent + bounds.descent;
@@ -351,6 +397,10 @@ retry_left:
       x = (x0+x1-strwidth)/2+bounds.lbearing;
       if (x < x0)
         goto retry_left; /* Too big, pretend left aligned and truncate */
+      break;
+
+    case FONTATTRIB_ALIGN_HORIGIN:
+      x = x0;
       break;
   }
   end.x = x + bounds.xoffset;
@@ -376,6 +426,11 @@ retry_left:
       y = (y0+y1-strheight)/2+bounds.descent;
       end.y = y - bounds.descent;
       break;
+
+    case FONTATTRIB_ALIGN_VBASELINE:
+      y = y0;
+      end.y = y0;
+      break;
   }
   /* x,y now the left of the baseline to plot at */
 
@@ -383,7 +438,8 @@ retry_left:
 
   if (gc->clipstate != cs_suppress)
   {
-      font_paint(gc, font, x, y, bg, fg, str, strsize);
+      font_paintblend(gc, font, x, y, bg, fg, str, strsize,
+                      (attrib & FONTATTRIB_NOBLEND) ? 0 : 1);
 
       if (attrib & FONTATTRIB_UNDERLINE)
       {

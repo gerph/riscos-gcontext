@@ -1521,6 +1521,10 @@ retry_left:
             if (x < x0)
                 goto retry_left;
             break;
+
+        case FONTATTRIB_ALIGN_HORIGIN:
+            x = x0;
+            break;
     }
     end.x = x + bounds.xoffset;
 
@@ -1544,6 +1548,11 @@ retry_left:
         case FONTATTRIB_ALIGN_VCENTRE:
             y = (y0 + y1 - strheight) / 2 + bounds.descent;
             end.y = y - bounds.descent;
+            break;
+
+        case FONTATTRIB_ALIGN_VBASELINE:
+            y = y0;
+            end.y = y0;
             break;
     }
 

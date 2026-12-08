@@ -285,6 +285,11 @@ coords_t vdu5_paintattrib(gcontext_t *gc, font_t fh, int x0, int y0, int x1, int
 
     /* Correct for the _paint function wanting the baseline */
     int yb = ((int)y1) - (int)((ysize * 28) / 32);
+    if ((attr & FONTATTRIB_ALIGN_VMASK) == FONTATTRIB_ALIGN_VBASELINE)
+    {
+        /* Already the baseline */
+        return vdu5_paint(gc, fh, x0, y0, bg, fg, str, strsize);
+    }
     end = vdu5_paint(gc, fh, x0, yb, bg, fg, str, strsize);
     end.y = y1;
 
