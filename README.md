@@ -142,6 +142,12 @@ The DrawFile back end also has `_scaled` forms of its calls, which scale and
 move the output. With a memory output, pass a `NULL` buffer to find the size
 needed (`gcontext_drawfile_datasize(gc)` or `gcontext_svg_datasize(gc)`).
 
+A DrawFile's and an SVG's bounds are normally those of what is drawn, which
+includes the full bounds of each font's text. A drawing of a page with a fixed
+size can give its bounds instead, with `gcontext_drawfile_setbounds(gc, &box)`
+or `gcontext_svg_setbounds(gc, &box)`: the DrawFile's header, or the SVG's size
+and `viewBox`, are then the box (and an SVG shows nothing beyond it).
+
 Not every back end supports every operation:
 
 | Operation | Screen | DrawFile | SVG | Recording |

@@ -580,6 +580,99 @@ static void test_allocator(void)
     gcontext_setallocator(NULL);
 }
 
+/* The bounds set on the next drawing, or NULL for none */
+static const bbox_t *bounds_to_set = NULL;
+
+/*************************************************** Gerph *********
+ Function:      test_draw_bounded
+ Description:   Set the document's bounds (if bounds_to_set is not NULL),
+                and draw a rectangle and text which reach beyond them
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_bounded(gcontext_t *gc)
+{
+    if (bounds_to_set != NULL)
+    {
+        if (gcontext_drawfile_setbounds(gc, bounds_to_set) == 0 &&
+            gcontext_svg_setbounds(gc, bounds_to_set) == 0)
+            printf("FAIL: bounds could not be set\n");
+    }
+    gc->rectangle_fill(gc, COLOUR_RGB(255, 0, 0), -20, -20, 300, 200);
+    test_draw_textwithbackground(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_bounds
+ Description:   Check that the bounds set are the document's, and that a
+                document whose bounds are not set is unchanged
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_bounds(void)
+{
+    static const bbox_t page = { 0, 0, 1280, 1000 };
+    unsigned char *plain, *bounded;
+    int32_t plainsize, boundedsize;
+    gcontext_t *gc;
+
+    /* DrawFile: the header gives the page; the objects are the same */
+    bounds_to_set = NULL;
+    plain = test_render(test_output_drawfile, test_draw_bounded, &plainsize);
+    bounds_to_set = &page;
+    bounded = test_render(test_output_drawfile, test_draw_bounded, &boundedsize);
+    CHECK(plain != NULL && bounded != NULL, ("DrawFiles for the bounds could not be made"));
+    if (plain != NULL && bounded != NULL)
+    {
+        CHECK(test_readword(plain, 24) == -20 * DRAWUNITS,
+              ("a DrawFile without bounds starts at what is drawn (%d)",
+               (int) test_readword(plain, 24)));
+        CHECK(test_readword(bounded, 24) == 0 && test_readword(bounded, 28) == 0 &&
+              test_readword(bounded, 32) == 1280 * DRAWUNITS &&
+              test_readword(bounded, 36) == 1000 * DRAWUNITS,
+              ("a DrawFile with bounds has them in its header (%d,%d to %d,%d)",
+               (int) test_readword(bounded, 24), (int) test_readword(bounded, 28),
+               (int) test_readword(bounded, 32), (int) test_readword(bounded, 36)));
+        CHECK(plainsize == boundedsize &&
+              memcmp(plain + DRAWFILE_HEADERSIZE, bounded + DRAWFILE_HEADERSIZE,
+                     (size_t) plainsize - DRAWFILE_HEADERSIZE) == 0,
+              ("and its objects are the same as without them"));
+    }
+    free(plain);
+    free(bounded);
+
+    /* SVG: the size and viewBox are the page, measured from its top left */
+    bounds_to_set = NULL;
+    plain = test_render(test_output_svg, test_draw_bounded, &plainsize);
+    bounds_to_set = &page;
+    bounded = test_render(test_output_svg, test_draw_bounded, &boundedsize);
+    CHECK(plain != NULL && bounded != NULL, ("SVGs for the bounds could not be made"));
+    if (plain != NULL && bounded != NULL)
+    {
+        CHECK(test_countstring(plain, "width=\"1280\" height=\"1000\"") == 0,
+              ("an SVG without bounds is the size of what is drawn"));
+        CHECK(test_countstring(bounded, "width=\"1280\" height=\"1000\" viewBox=\"0 0 1280 1000\"") == 1,
+              ("an SVG with bounds is their size: %.200s", (const char *) bounded));
+        /* The rectangle from -20,-20 to 301,201 is drawn from the page's
+           top left, 1000 above it */
+        CHECK(test_countstring(bounded, "d=\"M-20,1020 L-20,799 L301,799 L301,1020 Z\"") == 1,
+              ("and it is drawn from the page's top left: %s", (const char *) bounded));
+    }
+    free(plain);
+    free(bounded);
+    bounds_to_set = NULL;
+
+    /* Bounds are refused by the other kind of context */
+    gc = gcontext_initsvgmemory(NULL, 0);
+    CHECK(gc != NULL && gcontext_drawfile_setbounds(gc, &page) == 0,
+          ("an SVG context refuses DrawFile bounds"));
+    gcontext_destroy(gc);
+    gc = gcontext_initdrawfilememory(NULL, 0);
+    CHECK(gc != NULL && gcontext_svg_setbounds(gc, &page) == 0,
+          ("a DrawFile context refuses SVG bounds"));
+    gcontext_destroy(gc);
+}
+
 int main(void)
 {
     test_textbackground();
@@ -587,6 +680,7 @@ int main(void)
     test_rectangle(test_draw_rectanglereversed, "rectangle 31,39 to 0,0");
     test_svgtext();
     test_allocator();
+    test_bounds();
 
     printf("test_files: %d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

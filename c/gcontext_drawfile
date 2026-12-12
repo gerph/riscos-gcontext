@@ -147,6 +147,9 @@ typedef struct gcontext_drawfile_s
 
     gcontext_drawfile_serial_t serialised;
     int32_t serialised_valid;
+
+    int32_t has_bounds;       /* 1 if the client set the document's bounds */
+    bbox_t bounds;            /* Those bounds, as the document's units */
 } gcontext_drawfile_t;
 
 static void gcontext_drawfile_line_end(gcontext_t *gc);
@@ -1861,6 +1864,8 @@ static int32_t gcontext_drawfile_build_serialised(gcontext_t *gc)
         bounds.x1 = 0;
         bounds.y1 = 0;
     }
+    if (drawfile->has_bounds)
+        bounds = drawfile->bounds;
 
     memset(creator, ' ', sizeof(creator));
     memcpy(creator, "GContext", 8);
@@ -2203,4 +2208,37 @@ int32_t gcontext_drawfile_datasize(struct gcontext_s *gc)
         return -1;
 
     return gc->backend_datasize(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:     gcontext_drawfile_setbounds
+ Description:  Set the bounds of the document, instead of the bounds of
+               what is drawn
+ Parameters:   gc-> graphics context
+               bbox-> the bounds, in OS units, exclusive at the right
+                      and top, or NULL to use the bounds of what is drawn
+ Returns:      1 if set, 0 if gc is not a DrawFile context
+ ******************************************************************/
+int gcontext_drawfile_setbounds(struct gcontext_s *gc, const bbox_t *bbox)
+{
+    gcontext_drawfile_t *doc;
+    bbox_t box;
+
+    if (gc == NULL || gc->backend_datasize != gcontext_drawfile_backend_datasize)
+        return 0;
+    doc = gc->backend_private;
+    if (bbox == NULL)
+    {
+        doc->has_bounds = 0;
+    }
+    else
+    {
+        box = *bbox;
+    if (!gcontext_drawfile_transform_bbox(gc, &box))
+        return 0;
+        doc->bounds = box;
+        doc->has_bounds = 1;
+    }
+    doc->serialised_valid = 0;
+    return 1;
 }

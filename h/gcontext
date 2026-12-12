@@ -315,6 +315,20 @@ int32_t gcontext_drawfile_finalise(struct gcontext_s *gc);
 int32_t gcontext_drawfile_datasize(struct gcontext_s *gc);
 
 /*************************************************** Gerph *********
+ Function:     gcontext_drawfile_setbounds
+ Description:  Set the bounds of the document, such as the page a
+               drawing is of, instead of the bounds of what is drawn.
+               The DrawFile's header gives the box given, so a drawing has the
+               same size whatever its contents reach; objects beyond them are still in the file. Without this
+               call the bounds are those of what is drawn, as before.
+ Parameters:   gc-> graphics context
+               bbox-> the bounds, in OS units, exclusive at the right
+                      and top, or NULL to use the bounds of what is drawn
+ Returns:      1 if set, 0 if gc is not a DrawFile context
+ ******************************************************************/
+int gcontext_drawfile_setbounds(struct gcontext_s *gc, const bbox_t *bbox);
+
+/*************************************************** Gerph *********
  Function:     gcontext_initsvg
  Description:  Initialise a graphics context which serialises to an SVG file
  Parameters:   filename = filename to create on finalisation
@@ -346,6 +360,20 @@ int32_t gcontext_svg_finalise(struct gcontext_s *gc);
  Returns:      size of serialised data, or -1 if unavailable
  ******************************************************************/
 int32_t gcontext_svg_datasize(struct gcontext_s *gc);
+
+/*************************************************** Gerph *********
+ Function:     gcontext_svg_setbounds
+ Description:  Set the bounds of the document, such as the page a
+               drawing is of, instead of the bounds of what is drawn.
+               The SVG's size and viewBox are the box given, so a drawing has the
+               same size whatever its contents reach, and anything beyond them is not shown. Without this
+               call the bounds are those of what is drawn, as before.
+ Parameters:   gc-> graphics context
+               bbox-> the bounds, in OS units, exclusive at the right
+                      and top, or NULL to use the bounds of what is drawn
+ Returns:      1 if set, 0 if gc is not a SVG context
+ ******************************************************************/
+int gcontext_svg_setbounds(struct gcontext_s *gc, const bbox_t *bbox);
 
 /*************************************************** Gerph *********
  Function:     gcontext_initrecord
