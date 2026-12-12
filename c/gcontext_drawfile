@@ -871,7 +871,8 @@ static coords_t gcontext_drawfile_emit_text(gcontext_t *gc,
  Description:  Emit a filled rectangle
  Parameters:   gc-> graphics context
                colour = fill colour
-               x0,y0,x1,y1 = rectangle corners
+               x0,y0,x1,y1 = rectangle corners, inclusive, in either
+                             order
  Returns:      none
  ******************************************************************/
 static void gcontext_drawfile_rectangle_fill(gcontext_t *gc,
@@ -887,6 +888,25 @@ static void gcontext_drawfile_rectangle_fill(gcontext_t *gc,
 
     if (gc->clipstate == cs_suppress)
         return;
+
+    /* Rectangles are inclusive of both corners, as on the screen, where
+       the pixels at both corners are filled: so the shape reaches 1 OS
+       unit beyond the higher corner. Callers may give the corners either
+       way round. */
+    if (x0 > x1)
+    {
+        int32_t t = x0;
+        x0 = x1;
+        x1 = t;
+    }
+    if (y0 > y1)
+    {
+        int32_t t = y0;
+        y0 = y1;
+        y1 = t;
+    }
+    x1 += 1;
+    y1 += 1;
 
     if (!gcontext_drawfile_transform_point(gc, x0, y0, &transformed_x0, &transformed_y0) ||
         !gcontext_drawfile_transform_point(gc, x1, y1, &transformed_x1, &transformed_y1))

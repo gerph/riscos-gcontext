@@ -98,6 +98,11 @@ typedef uint32_t gcontext_filetype_t;
 /* Backend-specific public entry points are declared in this header. */
 
 typedef struct gcontext_s {
+    /* A filled rectangle covers both of its corners, in either order, as
+       the screen fills the pixels at both. The DrawFile and SVG back ends
+       draw it to 1 OS unit beyond the higher corner, so that rectangles
+       which end at the unit before their neighbour's start meet exactly.
+       (Before 0.13 they drew it to the higher corner itself.) */
     void (*rectangle_fill)(struct gcontext_s *gc,
                            colour_t colour,
                            int x0, int y0, int x1, int y1);

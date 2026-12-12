@@ -165,6 +165,14 @@ what anti-aliased text is blended towards on the screen, so fill a box yourself
 if you want one. (Before 0.13 the DrawFile and SVG back ends filled the text's
 bounds with the background colour.)
 
+A filled rectangle covers both of its corners, as the screen fills the pixels at
+both, so a cell 32 units wide at x is filled from x to x + 31. The DrawFile and
+SVG back ends therefore draw a filled rectangle to 1 OS unit beyond its higher
+corner, so that neighbouring rectangles meet with no gap. Before 0.13 they drew
+it only to the higher corner, which left a hairline between rectangles; files
+made by programs using 0.13 have their filled rectangles 1 OS unit larger.
+Outlined rectangles are lines, and are drawn as before.
+
 Image plotting on the screen needs the ImageFileRender module, with a renderer
 for the file type.
 

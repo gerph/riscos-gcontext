@@ -1,7 +1,8 @@
 /*******************************************************************
  * File:        test_files
  * Purpose:     Check that the DrawFile and SVG back ends draw what
- *              the screen does: text with no box behind it
+ *              the screen does: text with no box behind it, and
+ *              rectangles inclusive of both corners
  * Author:      Gerph
  *
  * Each check draws into a memory DrawFile or SVG (sized first, then
@@ -32,6 +33,18 @@
 
 /* The size of the DrawFile header, before the first object */
 #define DRAWFILE_HEADERSIZE (40)
+
+/* Offsets in a path object of a rectangle: the bounding box, and the
+   coordinates of the first and third points (the lower and the higher
+   corner, as the back end writes move x0,y0, line x0,y1, line x1,y1) */
+#define PATH_BBOX          (8)
+#define PATH_FIRSTPOINT_X  (44)
+#define PATH_FIRSTPOINT_Y  (48)
+#define PATH_THIRDPOINT_X  (68)
+#define PATH_THIRDPOINT_Y  (72)
+
+/* Draw units in an OS unit */
+#define DRAWUNITS (256)
 
 /* A drawing function, given the context to draw into */
 typedef void (*test_draw_t)(gcontext_t *gc);
@@ -253,9 +266,113 @@ static void test_textbackground(void)
     }
 }
 
+/*************************************************** Gerph *********
+ Function:      test_findobject
+ Description:   Find the first object of one type in a DrawFile
+ Parameters:    data-> the DrawFile
+                size = its size
+                type = the object type to find
+ Returns:       the offset of the object, or -1 if there is none
+ ******************************************************************/
+static int32_t test_findobject(const unsigned char *data, int32_t size,
+                               int32_t type)
+{
+    int32_t offset = DRAWFILE_HEADERSIZE;
+
+    while (offset + 8 <= size)
+    {
+        int32_t objsize = test_readword(data, (size_t) offset + 4);
+        if (objsize < 8 || offset + objsize > size)
+            return -1;
+        if (test_readword(data, (size_t) offset) == type)
+            return offset;
+        offset += objsize;
+    }
+    return -1;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_rectangle
+ Description:   Fill a cell of 32 by 40 OS units at the origin, ending
+                at its last unit, as a caller does for the screen
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_rectangle(gcontext_t *gc)
+{
+    gc->rectangle_fill(gc, COLOUR_RGB(255, 0, 0), 0, 0, 31, 39);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_rectanglereversed
+ Description:   Fill the same cell with its corners the other way round
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_rectanglereversed(gcontext_t *gc)
+{
+    gc->rectangle_fill(gc, COLOUR_RGB(255, 0, 0), 31, 39, 0, 0);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_rectangle
+ Description:   Check that a filled rectangle in a file covers both of
+                its corners, so that it is 32 by 40 OS units
+ Parameters:    draw = the function which draws it
+                what = what it draws, for the messages
+ Returns:       none
+ ******************************************************************/
+static void test_rectangle(test_draw_t draw, const char *what)
+{
+    unsigned char *data;
+    int32_t size;
+
+    data = test_render(test_output_drawfile, draw, &size);
+    CHECK(data != NULL, ("DrawFile of %s could not be made", what));
+    if (data != NULL)
+    {
+        int32_t path = test_findobject(data, size, DRAWOBJ_PATH);
+        CHECK(path >= 0, ("DrawFile of %s has no path", what));
+        if (path >= 0)
+        {
+            int32_t x0 = test_readword(data, (size_t) (path + PATH_FIRSTPOINT_X));
+            int32_t y0 = test_readword(data, (size_t) (path + PATH_FIRSTPOINT_Y));
+            int32_t x1 = test_readword(data, (size_t) (path + PATH_THIRDPOINT_X));
+            int32_t y1 = test_readword(data, (size_t) (path + PATH_THIRDPOINT_Y));
+            CHECK(x0 == 0 && y0 == 0,
+                  ("DrawFile %s starts at %d,%d, expected 0,0", what,
+                   (int) (x0 / DRAWUNITS), (int) (y0 / DRAWUNITS)));
+            CHECK(x1 == 32 * DRAWUNITS && y1 == 40 * DRAWUNITS,
+                  ("DrawFile %s reaches %d,%d (Draw units %d,%d), "
+                   "expected 32,40", what,
+                   (int) (x1 / DRAWUNITS), (int) (y1 / DRAWUNITS),
+                   (int) x1, (int) y1));
+            CHECK(test_readword(data, (size_t) (path + PATH_BBOX + 8)) >=
+                      32 * DRAWUNITS &&
+                  test_readword(data, (size_t) (path + PATH_BBOX + 12)) >=
+                      40 * DRAWUNITS,
+                  ("DrawFile %s bounding box does not reach 32,40", what));
+        }
+        free(data);
+    }
+
+    data = test_render(test_output_svg, draw, &size);
+    CHECK(data != NULL, ("SVG of %s could not be made", what));
+    if (data != NULL)
+    {
+        CHECK(test_countstring(data, "width=\"32\" height=\"40\"") == 1,
+              ("SVG of %s is not 32 by 40: %s", what, (const char *) data));
+        CHECK(test_countstring(data, "d=\"M0,40 L0,0 L32,0 L32,40 Z\"") == 1,
+              ("SVG %s path is not 32 by 40: %s", what, (const char *) data));
+        free(data);
+    }
+}
+
 int main(void)
 {
     test_textbackground();
+    test_rectangle(test_draw_rectangle, "rectangle 0,0 to 31,39");
+    test_rectangle(test_draw_rectanglereversed, "rectangle 31,39 to 0,0");
 
     printf("test_files: %d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
