@@ -173,14 +173,19 @@ it only to the higher corner, which left a hairline between rectangles; files
 made by programs using 0.13 have their filled rectangles 1 OS unit larger.
 Outlined rectangles are lines, and are drawn as before.
 
-SVG documents are declared as `ISO-8859-1`, and text is written in the bytes it
-was painted with, so Latin-1 text (the RISC OS default) is read correctly; the
-RISC OS characters at &80-&9F are written as they are, and are not mapped to
-their Unicode equivalents. Control characters other than tab, LF and CR are
-left out, as XML does not allow them. Text is given at the size its font was
-found at. Before 0.13 documents were declared as UTF-8, so text with
-characters above 127 made them unreadable, and text was sized by the height
-of the font's bounding box, which made it larger than asked for.
+SVG documents are plain ASCII, declared as UTF-8: text characters above 127
+are written as character references (`&#188;`), so a document is read
+correctly whatever encoding a viewer assumes. Latin-1 text (the RISC OS
+default) gives the right characters; the RISC OS characters at &80-&9F are
+written as their codes, and are not mapped to their Unicode equivalents.
+Control characters other than tab, LF and CR are left out, as XML does not
+allow them. Text is given at the height its font was found at, and stretched
+(`textLength`) to the width the RISC OS font measured, so that a font found
+wider or narrower than it is high keeps its proportions, and text takes the
+room it takes on the screen. Before 0.13 documents were declared as UTF-8 but
+written in Latin-1, so text with characters above 127 made them unreadable,
+and text was sized by the height of the font's bounding box, which made it
+larger than asked for, with its width left to the viewer's font.
 
 Image plotting on the screen needs the ImageFileRender module, with a renderer
 for the file type.

@@ -92,6 +92,7 @@ typedef struct gcontext_svg_text_s
     char *text;
     int32_t x;
     int32_t y;
+    int32_t width;   /* The advance RISC OS measured for the text */
     colour_t fill;
 } gcontext_svg_text_t;
 
@@ -489,10 +490,9 @@ static int gcontext_svg_serial_addint(gcontext_svg_serial_t *serial,
 /*************************************************** Gerph *********
  Function:     gcontext_svg_serial_addescaped
  Description:  Append XML-escaped text to a serial buffer, leaving out
-               the control characters XML does not allow. Other
-               characters are written as they are, as the document is
-               declared as ISO-8859-1 (RISC OS Latin-1's &80-&9F are not
-               mapped)
+               the control characters XML does not allow, and writing
+               characters above 127 as character references (Latin-1's
+               code points; RISC OS Latin-1's &80-&9F are not mapped)
  Parameters:   serial-> serial buffer
                str = text to escape and append
                length = number of characters to process
@@ -526,6 +526,17 @@ static int gcontext_svg_serial_addescaped(gcontext_svg_serial_t *serial,
         if (entity != NULL)
         {
             if (!gcontext_svg_serial_addstr(serial, entity))
+                return 0;
+        }
+        else if ((unsigned char) ch >= 128)
+        {
+            /* As a character reference, so that the document is ASCII and
+               read correctly whatever encoding a viewer assumes. Latin-1
+               is the same as Unicode from &A0; RISC OS Latin-1's &80-&9F
+               are not mapped. */
+            if (!gcontext_svg_serial_addstr(serial, "&#") ||
+                !gcontext_svg_serial_addint(serial, (int32_t) (unsigned char) ch) ||
+                !gcontext_svg_serial_addstr(serial, ";"))
                 return 0;
         }
         else
@@ -774,6 +785,7 @@ static coords_t gcontext_svg_emit_text(gcontext_t *gc,
     object->data.text.font = font;
     object->data.text.x = x;
     object->data.text.y = y;
+    object->data.text.width = bounds.xoffset;
     object->data.text.fill = fg;
     gcontext_svg_append_object(gc, object);
 
@@ -1787,6 +1799,17 @@ static int gcontext_svg_serialise_text(const gcontext_svg_object_t *object,
         !gcontext_svg_serial_addstr(serial, "\""))
         return 0;
 
+    /* Stretched to the advance RISC OS measured, so that the viewer's font
+       takes the width the RISC OS font does (and a font found wider or
+       narrower than it is high keeps its proportions) */
+    if (text->width > 0)
+    {
+        if (!gcontext_svg_serial_addstr(serial, " textLength=\"") ||
+            !gcontext_svg_serial_addint(serial, text->width) ||
+            !gcontext_svg_serial_addstr(serial, "\" lengthAdjust=\"spacingAndGlyphs\""))
+            return 0;
+    }
+
     if (bold)
     {
         if (!gcontext_svg_serial_addstr(serial, " font-weight=\"bold\""))
@@ -1856,7 +1879,7 @@ static int32_t gcontext_svg_build_serialised(gcontext_t *gc)
     width = bounds.x1 - bounds.x0;
     height = bounds.y1 - bounds.y0;
 
-    if (!gcontext_svg_serial_addstr(&svg->serialised, "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n") ||
+    if (!gcontext_svg_serial_addstr(&svg->serialised, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n") ||
         !gcontext_svg_serial_addstr(&svg->serialised, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"") ||
         !gcontext_svg_serial_addint(&svg->serialised, width) ||
         !gcontext_svg_serial_addstr(&svg->serialised, "\" height=\"") ||
