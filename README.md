@@ -173,6 +173,15 @@ it only to the higher corner, which left a hairline between rectangles; files
 made by programs using 0.13 have their filled rectangles 1 OS unit larger.
 Outlined rectangles are lines, and are drawn as before.
 
+SVG documents are declared as `ISO-8859-1`, and text is written in the bytes it
+was painted with, so Latin-1 text (the RISC OS default) is read correctly; the
+RISC OS characters at &80-&9F are written as they are, and are not mapped to
+their Unicode equivalents. Control characters other than tab, LF and CR are
+left out, as XML does not allow them. Text is given at the size its font was
+found at. Before 0.13 documents were declared as UTF-8, so text with
+characters above 127 made them unreadable, and text was sized by the height
+of the font's bounding box, which made it larger than asked for.
+
 Image plotting on the screen needs the ImageFileRender module, with a renderer
 for the file type.
 

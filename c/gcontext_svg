@@ -487,7 +487,11 @@ static int gcontext_svg_serial_addint(gcontext_svg_serial_t *serial,
 
 /*************************************************** Gerph *********
  Function:     gcontext_svg_serial_addescaped
- Description:  Append XML-escaped text to a serial buffer
+ Description:  Append XML-escaped text to a serial buffer, leaving out
+               the control characters XML does not allow. Other
+               characters are written as they are, as the document is
+               declared as ISO-8859-1 (RISC OS Latin-1's &80-&9F are not
+               mapped)
  Parameters:   serial-> serial buffer
                str = text to escape and append
                length = number of characters to process
@@ -505,6 +509,9 @@ static int gcontext_svg_serial_addescaped(gcontext_svg_serial_t *serial,
         char ch;
 
         ch = str[index];
+        /* XML 1.0 allows no control characters but tab, LF and CR */
+        if ((unsigned char) ch < 32 && ch != '\t' && ch != '\n' && ch != '\r')
+            continue;
         switch (ch)
         {
             case '&':  entity = "&amp;"; break;
@@ -1749,7 +1756,17 @@ static int gcontext_svg_serialise_text(const gcontext_svg_object_t *object,
     int32_t sx, sy;
 
     text = &object->data.text;
-    fontsize = (object->bbox.y1 - object->bbox.y0);
+    if (text->font != NULL && text->font->ysize > 0)
+    {
+        /* The size the font was found at: sixteenths of a point, and a
+           point is 2.5 OS units, the units of the document */
+        fontsize = text->font->ysize * 5 / 32;
+    }
+    else
+    {
+        /* The system font has no size of its own; use its height */
+        fontsize = (object->bbox.y1 - object->bbox.y0);
+    }
     if (fontsize <= 0)
         fontsize = 1;
 
@@ -1838,7 +1855,7 @@ static int32_t gcontext_svg_build_serialised(gcontext_t *gc)
     width = bounds.x1 - bounds.x0;
     height = bounds.y1 - bounds.y0;
 
-    if (!gcontext_svg_serial_addstr(&svg->serialised, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n") ||
+    if (!gcontext_svg_serial_addstr(&svg->serialised, "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n") ||
         !gcontext_svg_serial_addstr(&svg->serialised, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"") ||
         !gcontext_svg_serial_addint(&svg->serialised, width) ||
         !gcontext_svg_serial_addstr(&svg->serialised, "\" height=\"") ||

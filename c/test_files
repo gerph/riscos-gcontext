@@ -2,7 +2,9 @@
  * File:        test_files
  * Purpose:     Check that the DrawFile and SVG back ends draw what
  *              the screen does: text with no box behind it, and
- *              rectangles inclusive of both corners
+ *              rectangles inclusive of both corners; and that SVG text
+ *              is well-formed in its declared encoding, at the size
+ *              its font was found at
  * Author:      Gerph
  *
  * Each check draws into a memory DrawFile or SVG (sized first, then
@@ -368,11 +370,70 @@ static void test_rectangle(test_draw_t draw, const char *what)
     }
 }
 
+/*************************************************** Gerph *********
+ Function:      test_draw_latin1
+ Description:   Paint text with Latin-1 characters above 127 (a pound
+                sign, a quarter, and RISC OS Latin-1's &92) and a
+                control character, in a 12 point font
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_latin1(gcontext_t *gc)
+{
+    static const char text[] = "\xA3" "1\xBC" "\x92" "\x07" "end";
+    font_t font;
+
+    font = gc->text_findfont(gc, TEST_FONT_NAME "\\ELatin1", TEST_FONT_SIZE,
+                             TEST_FONT_SIZE);
+    gc->text_paint(gc, font, 100, 200, (colour_t) COLOUR_NONE, COLOUR_RGB(0, 0, 0),
+                   text, GCONTEXT_ZEROTERM);
+    gc->text_losefont(gc, font);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_svgtext
+ Description:   Check that an SVG with Latin-1 text is declared as
+                ISO-8859-1, keeps the characters above 127, leaves out
+                control characters, and gives the font's own size
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_svgtext(void)
+{
+    unsigned char *data;
+    int32_t size;
+
+    data = test_render(test_output_svg, test_draw_latin1, &size);
+    CHECK(data != NULL, ("SVG with Latin-1 text could not be made"));
+    if (data != NULL)
+    {
+        int32_t i;
+        int controls = 0;
+        for (i = 0; i < size; i++)
+        {
+            if (data[i] < 32 && data[i] != '\n')
+                controls++;
+        }
+        CHECK(test_countstring(data, "encoding=\"ISO-8859-1\"") == 1,
+              ("SVG is not declared as ISO-8859-1: %.60s", (const char *) data));
+        CHECK(test_countstring(data, ">\xA3" "1\xBC" "\x92" "end</text>") == 1,
+              ("SVG text is not the Latin-1 characters without the control "
+               "character: %s", (const char *) data));
+        CHECK(controls == 0, ("SVG has %d control characters", controls));
+        /* 12 points is 30 OS units */
+        CHECK(test_countstring(data, "font-size=\"30\"") == 1,
+              ("SVG text is not at 30 units (12 points): %s",
+               (const char *) data));
+        free(data);
+    }
+}
+
 int main(void)
 {
     test_textbackground();
     test_rectangle(test_draw_rectangle, "rectangle 0,0 to 31,39");
     test_rectangle(test_draw_rectanglereversed, "rectangle 31,39 to 0,0");
+    test_svgtext();
 
     printf("test_files: %d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
