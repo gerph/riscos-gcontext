@@ -20,6 +20,14 @@ $(BUILD)/gcrecord.c: $(TOP)/c/gcrecord
 	@mkdir -p $(BUILD)
 	@ln -sf $(abspath $<) $@
 
+$(BUILD)/gcalloc.c: $(TOP)/c/gcalloc
+	@mkdir -p $(BUILD)
+	@ln -sf $(abspath $<) $@
+
+$(BUILD)/gcalloc.h: $(TOP)/h/gcalloc
+	@mkdir -p $(BUILD)
+	@ln -sf $(abspath $<) $@
+
 $(BUILD)/gcontext.h: $(TOP)/h/gcontext
 	@mkdir -p $(BUILD)
 	@ln -sf $(abspath $<) $@
@@ -28,8 +36,8 @@ $(BUILD)/gcrecord.h: $(TOP)/h/gcrecord
 	@mkdir -p $(BUILD)
 	@ln -sf $(abspath $<) $@
 
-$(BUILD)/t_gcrecord: t_gcrecord.c t_check.c t_check.h $(BUILD)/gcrecord.c $(BUILD)/gcontext.h $(BUILD)/gcrecord.h
-	$(CC) $(CFLAGS) $(CSTD) -I$(BUILD) -I. -o $@ t_gcrecord.c t_check.c $(BUILD)/gcrecord.c
+$(BUILD)/t_gcrecord: t_gcrecord.c t_check.c t_check.h $(BUILD)/gcrecord.c $(BUILD)/gcalloc.c $(BUILD)/gcalloc.h $(BUILD)/gcontext.h $(BUILD)/gcrecord.h
+	$(CC) $(CFLAGS) $(CSTD) -I$(BUILD) -I. -o $@ t_gcrecord.c t_check.c $(BUILD)/gcrecord.c $(BUILD)/gcalloc.c
 
 clean:
 	$(RM) -r $(BUILD)

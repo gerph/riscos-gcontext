@@ -4,7 +4,8 @@
  *              the screen does: text with no box behind it, and
  *              rectangles inclusive of both corners; and that SVG text
  *              is well-formed in its declared encoding, at the size
- *              its font was found at
+ *              its font was found at; and that the library allocates
+ *              through the allocator the client sets
  * Author:      Gerph
  *
  * Each check draws into a memory DrawFile or SVG (sized first, then
@@ -21,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <stdint.h>
 
 #include "gcontext.h"
 
@@ -428,12 +430,116 @@ static void test_svgtext(void)
     }
 }
 
+/* A counting allocator: each block has a word before it marking it as
+   ours, so that a block the library allocated some other way is seen when
+   it is freed or resized */
+#define COUNT_MAGIC (0x41434E54u)
+
+static int count_allocs = 0;    /* Blocks allocated (and resized from NULL) */
+static int count_frees = 0;     /* Blocks freed */
+static int count_foreign = 0;   /* Blocks freed or resized which were not ours */
+
+static void *count_alloc(size_t size)
+{
+    uint32_t *block = malloc(size + sizeof(uint32_t) * 2);
+    if (block == NULL)
+        return NULL;
+    block[0] = COUNT_MAGIC;
+    count_allocs++;
+    return block + 2;
+}
+
+static void count_free(void *ptr)
+{
+    uint32_t *block;
+    if (ptr == NULL)
+        return;
+    block = (uint32_t *) ptr - 2;
+    if (block[0] != COUNT_MAGIC)
+    {
+        count_foreign++;
+        return; /* Not ours; leaked rather than freed wrongly */
+    }
+    block[0] = 0;
+    count_frees++;
+    free(block);
+}
+
+static void *count_realloc(void *ptr, size_t size)
+{
+    uint32_t *block;
+    uint32_t *bigger;
+    if (ptr == NULL)
+        return count_alloc(size);
+    block = (uint32_t *) ptr - 2;
+    if (block[0] != COUNT_MAGIC)
+    {
+        count_foreign++;
+        return NULL;
+    }
+    bigger = realloc(block, size + sizeof(uint32_t) * 2);
+    if (bigger == NULL)
+        return NULL;
+    return bigger + 2;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_everything
+ Description:   Draw text in two fonts and some rectangles
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_everything(gcontext_t *gc)
+{
+    test_draw_textwithbackground(gc);
+    test_draw_latin1(gc);
+    test_draw_rectangle(gc);
+    test_draw_rectanglereversed(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_allocator
+ Description:   Check that every block a DrawFile and an SVG need is
+                allocated and freed through the allocator the client sets
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_allocator(void)
+{
+    static const gcontext_allocator_t counting = {
+        count_alloc, count_realloc, count_free
+    };
+    unsigned char *data;
+    int32_t size;
+    int i;
+
+    gcontext_setallocator(&counting);
+    for (i = 0; i < 2; i++)
+    {
+        const char *what = (i == 0) ? "DrawFile" : "SVG";
+        count_allocs = count_frees = count_foreign = 0;
+        data = test_render((i == 0) ? test_output_drawfile : test_output_svg,
+                           test_draw_everything, &size);
+        CHECK(data != NULL, ("%s could not be made with the counting allocator", what));
+        free(data);
+        CHECK(count_allocs > 0, ("%s used the allocator (%d blocks)", what, count_allocs));
+        CHECK(count_foreign == 0,
+              ("%s freed or resized %d blocks the allocator did not make",
+               what, count_foreign));
+        CHECK(count_frees == count_allocs,
+              ("%s freed %d of the %d blocks it allocated", what,
+               count_frees, count_allocs));
+    }
+    gcontext_setallocator(NULL);
+}
+
 int main(void)
 {
     test_textbackground();
     test_rectangle(test_draw_rectangle, "rectangle 0,0 to 31,39");
     test_rectangle(test_draw_rectanglereversed, "rectangle 31,39 to 0,0");
     test_svgtext();
+    test_allocator();
 
     printf("test_files: %d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

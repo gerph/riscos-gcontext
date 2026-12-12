@@ -9,6 +9,7 @@ INCLUDES   =
 CDEFINES   =
 OBJS       = o.test_record \
              o.gcontext \
+             o.gcalloc \
              o.gcrecord \
              o.font \
              o.clipping \

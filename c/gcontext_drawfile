@@ -12,6 +12,7 @@
 
 #include "font.h"
 #include "gcontext.h"
+#include "gcalloc.h"
 
 /* Define this to debug this file */
 //#define DEBUG
@@ -311,7 +312,7 @@ static int32_t gcontext_drawfile_colour(colour_t colour)
  ******************************************************************/
 static void gcontext_drawfile_free_serial(gcontext_drawfile_t *drawfile)
 {
-    free(drawfile->serialised.data);
+    gcalloc_free(drawfile->serialised.data);
     drawfile->serialised.data = NULL;
     drawfile->serialised.length = 0;
     drawfile->serialised.capacity = 0;
@@ -344,7 +345,7 @@ static char *gcontext_drawfile_strdup(const char *src)
         return NULL;
 
     length = strlen(src) + 1;
-    copy = malloc(length);
+    copy = gcalloc_malloc(length);
     if (copy == NULL)
         return NULL;
 
@@ -469,16 +470,16 @@ static void gcontext_drawfile_free_object(gcontext_drawfile_object_t *object)
     switch (object->type)
     {
         case gcontext_drawfile_object_path:
-            free(object->data.path.dashes);
-            free(object->data.path.points);
+            gcalloc_free(object->data.path.dashes);
+            gcalloc_free(object->data.path.points);
             break;
 
         case gcontext_drawfile_object_text:
-            free(object->data.text.text);
+            gcalloc_free(object->data.text.text);
             break;
     }
 
-    free(object);
+    gcalloc_free(object);
 }
 
 /*************************************************** Gerph *********
@@ -534,7 +535,7 @@ static int gcontext_drawfile_serial_reserve(gcontext_drawfile_serial_t *serial,
     while (capacity < wanted)
         capacity <<= 1;
 
-    newdata = realloc(serial->data, capacity);
+    newdata = gcalloc_realloc(serial->data, capacity);
     if (newdata == NULL)
         return 0;
 
@@ -612,7 +613,7 @@ static gcontext_drawfile_object_t *gcontext_drawfile_new_path(colour_t fill,
 {
     gcontext_drawfile_object_t *object;
 
-    object = calloc(1, sizeof(*object));
+    object = gcalloc_calloc(1, sizeof(*object));
     if (object == NULL)
         return NULL;
 
@@ -645,7 +646,7 @@ static int gcontext_drawfile_path_addpoint(gcontext_drawfile_object_t *object,
     if (path->used == path->allocated)
     {
         allocated = path->allocated ? path->allocated * 2 : 8;
-        points = realloc(path->points, allocated * sizeof(*points));
+        points = gcalloc_realloc(path->points, allocated * sizeof(*points));
         if (points == NULL)
             return 0;
         path->points = points;
@@ -708,7 +709,7 @@ static int gcontext_drawfile_path_setdash(gcontext_t *gc,
     if (dashcount == 0)
         return 1;
 
-    scaled_dashes = malloc(sizeof(*scaled_dashes) * dashcount);
+    scaled_dashes = gcalloc_malloc(sizeof(*scaled_dashes) * dashcount);
     if (scaled_dashes == NULL)
         return 0;
 
@@ -717,7 +718,7 @@ static int gcontext_drawfile_path_setdash(gcontext_t *gc,
         if (!gcontext_drawfile_scale_coordinate(dashes[index], drawfile->xscale,
                                                 &scaled_dashes[index]))
         {
-            free(scaled_dashes);
+            gcalloc_free(scaled_dashes);
             return 0;
         }
     }
@@ -835,15 +836,15 @@ static coords_t gcontext_drawfile_emit_text(gcontext_t *gc,
        colour is only for blending anti-aliased text with what is beneath */
     (void) bg;
 
-    object = calloc(1, sizeof(*object));
+    object = gcalloc_calloc(1, sizeof(*object));
     if (object == NULL)
         return end;
 
     textlength = (size_t) strsize + 1;
-    object->data.text.text = malloc(textlength);
+    object->data.text.text = gcalloc_malloc(textlength);
     if (object->data.text.text == NULL)
     {
-        free(object);
+        gcalloc_free(object);
         return end;
     }
 
@@ -1350,7 +1351,7 @@ static font_t gcontext_drawfile_findfont(gcontext_t *gc,
     if (gcontext_drawfile_findfontrecord(drawfile, handle) != NULL)
         return handle;
 
-    font = calloc(1, sizeof(*font));
+    font = gcalloc_calloc(1, sizeof(*font));
     if (font == NULL)
     {
         fontfallback_losefont(gc, handle);
@@ -1360,7 +1361,7 @@ static font_t gcontext_drawfile_findfont(gcontext_t *gc,
     fontname = gcontext_drawfile_strdup(name ? name : "Trinity.Medium");
     if (fontname == NULL)
     {
-        free(font);
+        gcalloc_free(font);
         fontfallback_losefont(gc, handle);
         return FONT_NONE;
     }
@@ -1368,8 +1369,8 @@ static font_t gcontext_drawfile_findfont(gcontext_t *gc,
     if (!gcontext_drawfile_fontsize(xsize, drawfile->xscale, &drawfile_xsize) ||
         !gcontext_drawfile_fontsize(ysize, drawfile->yscale, &drawfile_ysize))
     {
-        free(fontname);
-        free(font);
+        gcalloc_free(fontname);
+        gcalloc_free(font);
         fontfallback_losefont(gc, handle);
         return FONT_NONE;
     }
@@ -1649,7 +1650,7 @@ static int gcontext_drawfile_serialise_fonttable(gcontext_drawfile_t *drawfile,
                 if (!gcontext_drawfile_serial_add(&payload, &font->identifier, 1) ||
                     !gcontext_drawfile_serial_add(&payload, font->name, strlen(font->name) + 1))
                 {
-                    free(payload.data);
+                    gcalloc_free(payload.data);
                     return 0;
                 }
             }
@@ -1659,13 +1660,13 @@ static int gcontext_drawfile_serialise_fonttable(gcontext_drawfile_t *drawfile,
 
     if (payload.length == 0)
     {
-        free(payload.data);
+        gcalloc_free(payload.data);
         return 1;
     }
 
     if (!gcontext_drawfile_serial_align4(&payload))
     {
-        free(payload.data);
+        gcalloc_free(payload.data);
         return 0;
     }
 
@@ -1674,11 +1675,11 @@ static int gcontext_drawfile_serialise_fonttable(gcontext_drawfile_t *drawfile,
         !gcontext_drawfile_serial_addword(serial, objectsize) ||
         !gcontext_drawfile_serial_add(serial, payload.data, payload.length))
     {
-        free(payload.data);
+        gcalloc_free(payload.data);
         return 0;
     }
 
-    free(payload.data);
+    gcalloc_free(payload.data);
     return 1;
 }
 
@@ -1792,7 +1793,7 @@ static int gcontext_drawfile_serialise_object(const gcontext_drawfile_object_t *
             tag = DRAWFILE_OBJ_PATH;
             if (!gcontext_drawfile_serialise_path(object, &payload))
             {
-                free(payload.data);
+                gcalloc_free(payload.data);
                 return 0;
             }
             break;
@@ -1801,13 +1802,13 @@ static int gcontext_drawfile_serialise_object(const gcontext_drawfile_object_t *
             tag = DRAWFILE_OBJ_TEXT;
             if (!gcontext_drawfile_serialise_text(object, &payload))
             {
-                free(payload.data);
+                gcalloc_free(payload.data);
                 return 0;
             }
             break;
 
         default:
-            free(payload.data);
+            gcalloc_free(payload.data);
             return 0;
     }
 
@@ -1820,11 +1821,11 @@ static int gcontext_drawfile_serialise_object(const gcontext_drawfile_object_t *
         !gcontext_drawfile_serial_addword(serial, object->bbox.y1) ||
         !gcontext_drawfile_serial_add(serial, payload.data, payload.length))
     {
-        free(payload.data);
+        gcalloc_free(payload.data);
         return 0;
     }
 
-    free(payload.data);
+    gcalloc_free(payload.data);
     return 1;
 }
 
@@ -1994,14 +1995,14 @@ static void gcontext_drawfile_backend_destroy(gcontext_t *gc)
         nextfont = font->next;
         if (!font->released && font->handle != FONT_NONE)
             fontfallback_losefont(gc, font->handle);
-        free(font->name);
-        free(font);
+        gcalloc_free(font->name);
+        gcalloc_free(font);
         font = nextfont;
     }
 
     gcontext_drawfile_free_serial(drawfile);
-    free(drawfile->filename);
-    free(drawfile);
+    gcalloc_free(drawfile->filename);
+    gcalloc_free(drawfile);
     gc->backend_private = NULL;
 }
 
@@ -2031,14 +2032,14 @@ static gcontext_t *gcontext_initdrawfile_common(gcontext_drawfile_target_t targe
     if (xscale <= 0 || yscale <= 0)
         return NULL;
 
-    gc = calloc(1, sizeof(*gc));
+    gc = gcalloc_calloc(1, sizeof(*gc));
     if (gc == NULL)
         return NULL;
 
-    drawfile = calloc(1, sizeof(*drawfile));
+    drawfile = gcalloc_calloc(1, sizeof(*drawfile));
     if (drawfile == NULL)
     {
-        free(gc);
+        gcalloc_free(gc);
         return NULL;
     }
 
@@ -2047,8 +2048,8 @@ static gcontext_t *gcontext_initdrawfile_common(gcontext_drawfile_target_t targe
         drawfile->filename = gcontext_drawfile_strdup(filename);
         if (drawfile->filename == NULL)
         {
-            free(drawfile);
-            free(gc);
+            gcalloc_free(drawfile);
+            gcalloc_free(gc);
             return NULL;
         }
     }

@@ -14,6 +14,7 @@
 #endif
 
 #include "gcontext.h"
+#include "gcalloc.h"
 #include "graphics.h"
 #include "vdustate.h"
 
@@ -36,7 +37,7 @@
  ******************************************************************/
 static void vdustate_backend_destroy(gcontext_t *gc)
 {
-    free(gc->backend_private);
+    gcalloc_free(gc->backend_private);
     gc->backend_private = NULL;
 }
 
@@ -76,7 +77,7 @@ static void vdustate_backend_invalidate(gcontext_t *gc)
  ******************************************************************/
 bool vdustate_attach(gcontext_t *gc)
 {
-    vdustate_t *state = calloc(1, sizeof(*state));
+    vdustate_t *state = gcalloc_calloc(1, sizeof(*state));
     if (state == NULL)
         return false;
 

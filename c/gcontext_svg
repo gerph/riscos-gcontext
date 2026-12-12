@@ -12,6 +12,7 @@
 
 #include "font.h"
 #include "gcontext.h"
+#include "gcalloc.h"
 
 /* Define this to debug this file */
 //#define DEBUG
@@ -168,7 +169,7 @@ static void gcontext_svg_rectoutline(gcontext_t *gc,
  ******************************************************************/
 static void gcontext_svg_free_serial(gcontext_svg_t *svg)
 {
-    free(svg->serialised.data);
+    gcalloc_free(svg->serialised.data);
     svg->serialised.data = NULL;
     svg->serialised.length = 0;
     svg->serialised.capacity = 0;
@@ -201,7 +202,7 @@ static char *gcontext_svg_strdup(const char *src)
         return NULL;
 
     length = strlen(src) + 1;
-    copy = malloc(length);
+    copy = gcalloc_malloc(length);
     if (copy == NULL)
         return NULL;
 
@@ -353,15 +354,15 @@ static void gcontext_svg_free_object(gcontext_svg_object_t *object)
     switch (object->type)
     {
         case gcontext_svg_object_path:
-            free(object->data.path.points);
+            gcalloc_free(object->data.path.points);
             break;
 
         case gcontext_svg_object_text:
-            free(object->data.text.text);
+            gcalloc_free(object->data.text.text);
             break;
     }
 
-    free(object);
+    gcalloc_free(object);
 }
 
 /*************************************************** Gerph *********
@@ -423,7 +424,7 @@ static int gcontext_svg_serial_reserve(gcontext_svg_serial_t *serial,
     while (capacity < wanted)
         capacity <<= 1;
 
-    newdata = realloc(serial->data, capacity);
+    newdata = gcalloc_realloc(serial->data, capacity);
     if (newdata == NULL)
         return 0;
 
@@ -576,7 +577,7 @@ static gcontext_svg_object_t *gcontext_svg_new_path(colour_t fill,
 {
     gcontext_svg_object_t *object;
 
-    object = calloc(1, sizeof(*object));
+    object = gcalloc_calloc(1, sizeof(*object));
     if (object == NULL)
         return NULL;
 
@@ -609,7 +610,7 @@ static int gcontext_svg_path_addpoint(gcontext_svg_object_t *object,
     if (path->used == path->allocated)
     {
         allocated = path->allocated ? path->allocated * 2 : 8;
-        points = realloc(path->points, allocated * sizeof(*points));
+        points = gcalloc_realloc(path->points, allocated * sizeof(*points));
         if (points == NULL)
             return 0;
         path->points = points;
@@ -754,15 +755,15 @@ static coords_t gcontext_svg_emit_text(gcontext_t *gc,
        colour is only for blending anti-aliased text with what is beneath */
     (void) bg;
 
-    object = calloc(1, sizeof(*object));
+    object = gcalloc_calloc(1, sizeof(*object));
     if (object == NULL)
         return end;
 
     textlength = (size_t) strsize + 1;
-    object->data.text.text = malloc(textlength);
+    object->data.text.text = gcalloc_malloc(textlength);
     if (object->data.text.text == NULL)
     {
-        free(object);
+        gcalloc_free(object);
         return end;
     }
 
@@ -1197,7 +1198,7 @@ static font_t gcontext_svg_findfont(gcontext_t *gc,
     if (gcontext_svg_findfontrecord(svg, handle) != NULL)
         return handle;
 
-    font = calloc(1, sizeof(*font));
+    font = gcalloc_calloc(1, sizeof(*font));
     if (font == NULL)
     {
         fontfallback_losefont(gc, handle);
@@ -1207,7 +1208,7 @@ static font_t gcontext_svg_findfont(gcontext_t *gc,
     fontname = gcontext_svg_strdup(name ? name : "Trinity.Medium");
     if (fontname == NULL)
     {
-        free(font);
+        gcalloc_free(font);
         fontfallback_losefont(gc, handle);
         return FONT_NONE;
     }
@@ -1539,10 +1540,10 @@ static int gcontext_svg_serialise_clipdefs(gcontext_svg_t *svg,
                     bbox_t *newfound;
 
                     allocated = allocated ? allocated * 2 : 4;
-                    newfound = realloc(found, allocated * sizeof(*found));
+                    newfound = gcalloc_realloc(found, allocated * sizeof(*found));
                     if (newfound == NULL)
                     {
-                        free(found);
+                        gcalloc_free(found);
                         return 0;
                     }
                     found = newfound;
@@ -1558,7 +1559,7 @@ static int gcontext_svg_serialise_clipdefs(gcontext_svg_t *svg,
     {
         if (!gcontext_svg_serial_addstr(serial, "  <defs>\n"))
         {
-            free(found);
+            gcalloc_free(found);
             return 0;
         }
 
@@ -1583,14 +1584,14 @@ static int gcontext_svg_serialise_clipdefs(gcontext_svg_t *svg,
                 !gcontext_svg_serial_addint(serial, sy1 - sy0) ||
                 !gcontext_svg_serial_addstr(serial, "\"/></clipPath>\n"))
             {
-                free(found);
+                gcalloc_free(found);
                 return 0;
             }
         }
 
         if (!gcontext_svg_serial_addstr(serial, "  </defs>\n"))
         {
-            free(found);
+            gcalloc_free(found);
             return 0;
         }
     }
@@ -1890,14 +1891,14 @@ static int32_t gcontext_svg_build_serialised(gcontext_t *gc)
 
         if (!ok)
         {
-            free(clips);
+            gcalloc_free(clips);
             gcontext_svg_free_serial(svg);
             return -1;
         }
         object = object->next;
     }
 
-    free(clips);
+    gcalloc_free(clips);
 
     if (!gcontext_svg_serial_addstr(&svg->serialised, "</svg>\n"))
     {
@@ -2001,14 +2002,14 @@ static void gcontext_svg_backend_destroy(gcontext_t *gc)
         nextfont = font->next;
         if (!font->released && font->handle != FONT_NONE)
             fontfallback_losefont(gc, font->handle);
-        free(font->name);
-        free(font);
+        gcalloc_free(font->name);
+        gcalloc_free(font);
         font = nextfont;
     }
 
     gcontext_svg_free_serial(svg);
-    free(svg->filename);
-    free(svg);
+    gcalloc_free(svg->filename);
+    gcalloc_free(svg);
     gc->backend_private = NULL;
 }
 
@@ -2029,14 +2030,14 @@ static gcontext_t *gcontext_initsvg_common(gcontext_svg_target_t target,
     gcontext_t *gc;
     gcontext_svg_t *svg;
 
-    gc = calloc(1, sizeof(*gc));
+    gc = gcalloc_calloc(1, sizeof(*gc));
     if (gc == NULL)
         return NULL;
 
-    svg = calloc(1, sizeof(*svg));
+    svg = gcalloc_calloc(1, sizeof(*svg));
     if (svg == NULL)
     {
-        free(gc);
+        gcalloc_free(gc);
         return NULL;
     }
 
@@ -2045,8 +2046,8 @@ static gcontext_t *gcontext_initsvg_common(gcontext_svg_target_t target,
         svg->filename = gcontext_svg_strdup(filename);
         if (svg->filename == NULL)
         {
-            free(svg);
-            free(gc);
+            gcalloc_free(svg);
+            gcalloc_free(gc);
             return NULL;
         }
     }

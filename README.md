@@ -185,6 +185,29 @@ of the font's bounding box, which made it larger than asked for.
 Image plotting on the screen needs the ImageFileRender module, with a renderer
 for the file type.
 
+### Memory
+
+The library allocates its memory through the C library unless its client says
+otherwise. A module's C library allocates every block in the RMA, which all
+modules share; a DrawFile or SVG of a busy drawing needs thousands of small
+blocks (an object, its text and the output for each piece). A module can give
+the library functions that allocate from its own dynamic area or pool instead,
+before it makes any context:
+
+```c
+static const gcontext_allocator_t allocator = {
+    my_alloc, my_realloc, my_free      /* as malloc, realloc and free */
+};
+
+gcontext_setallocator(&allocator);     /* in the module's initialisation */
+...
+gcontext_setallocator(NULL);           /* back to the C library, once no
+                                          context is left */
+```
+
+The setting is the library's, and so belongs to the one program or module
+which links it.
+
 The calls are described in [h/gcontext](h/gcontext), [h/border](h/border),
 [h/screen](h/screen) and [h/gcrecord](h/gcrecord).
 

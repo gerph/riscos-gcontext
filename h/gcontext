@@ -218,6 +218,29 @@ typedef struct gcontext_s {
 } gcontext_t;
 
 
+/* How the library allocates memory: functions with the meanings of the
+   C library's malloc, realloc and free */
+typedef struct gcontext_allocator_s {
+    void *(*alloc)(size_t size);
+    void *(*realloc)(void *block, size_t size);
+    void (*free)(void *block);
+} gcontext_allocator_t;
+
+/*************************************************** Gerph *********
+ Function:     gcontext_setallocator
+ Description:  Set how every part of the library allocates memory. A
+               module would otherwise allocate every block (thousands
+               for a DrawFile or SVG of a busy drawing) in the shared
+               RMA; it can give functions which allocate from its own
+               dynamic area or pool instead. Set it before any context
+               is made, and do not change it while one exists. The
+               library makes calloc from alloc and memset.
+ Parameters:   alloc-> the functions, which are copied, or NULL to use
+                       the C library's again
+ Returns:      none
+ ******************************************************************/
+void gcontext_setallocator(const gcontext_allocator_t *alloc);
+
 /*************************************************** Gerph *********
  Function:     gcontext_initvdu
  Description:  Initialise the graphics context for the VDU system
