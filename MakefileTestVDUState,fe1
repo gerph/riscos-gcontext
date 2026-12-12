@@ -10,6 +10,7 @@ INCLUDES   =
 CDEFINES   =
 OBJS       = o.test_vdustate \
              o.gcontext \
+             o.gcalloc \
              o.gcrecord \
              o.font \
              o.clipping \

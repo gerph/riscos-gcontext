@@ -1,0 +1,33 @@
+#!/usr/bin/env riscos-amu -f
+# Makefile for the test of the DrawFile and SVG back ends, run on RISC OS.
+#   riscos-amu -f MakefileTestFiles,fe1          builds aif32.test_files
+#   riscos-amu -f MakefileTestFiles,fe1 test     builds and runs it locally
+
+COMPONENT  = test_files
+CLIBTYPE   = generic
+INCLUDES   =
+CDEFINES   =
+OBJS       = o.test_files \
+             o.gcontext \
+             o.gcalloc \
+             o.gcrecord \
+             o.font \
+             o.clipping \
+             o.border \
+             o.vdu5 \
+             o.vdushape \
+             o.vduimage \
+             o.vdustate \
+             o.screen \
+             o.gcontext_drawfile \
+             o.gcontext_svg
+LIBS       = ${CLIB}
+
+include LibraryCommand
+
+.PHONY: test
+test: all
+	riscos-run --config vdu.implementation=plain --command "aif32.test_files"
+
+#---------------------------------------------------------------------------
+# Dynamic dependencies:

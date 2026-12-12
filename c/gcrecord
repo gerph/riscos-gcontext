@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gcrecord.h"
+#include "gcalloc.h"
 
 /* A font is a handle which holds what it was asked for */
 struct font_s {
@@ -42,7 +43,7 @@ static gcrecord_t *add(gcontext_t *gc, gcrecord_kind_t kind)
     if (r->count == r->capacity)
     {
         int capacity = r->capacity ? r->capacity * 2 : 64;
-        gcrecord_t *bigger = (gcrecord_t *)realloc(r->records,
+        gcrecord_t *bigger = (gcrecord_t *)gcalloc_realloc(r->records,
                                                    (size_t)capacity * sizeof(gcrecord_t));
 
         if (bigger == NULL)
@@ -179,7 +180,7 @@ static font_t op_text_findfont(gcontext_t *gc, const char *name, int xsize, int 
 {
     recorder_t *r = recorder_of(gc);
     gcrecord_t *rec = add(gc, GCR_TEXT_FINDFONT);
-    struct font_s *font = (struct font_s *)calloc(1, sizeof(struct font_s));
+    struct font_s *font = (struct font_s *)gcalloc_calloc(1, sizeof(struct font_s));
 
     if (font == NULL)
     {
@@ -188,12 +189,12 @@ static font_t op_text_findfont(gcontext_t *gc, const char *name, int xsize, int 
     if (r->font_count == r->font_capacity)
     {
         int capacity = r->font_capacity ? r->font_capacity * 2 : 8;
-        struct font_s **bigger = (struct font_s **)realloc(r->fonts,
+        struct font_s **bigger = (struct font_s **)gcalloc_realloc(r->fonts,
                                                            (size_t)capacity * sizeof(*bigger));
 
         if (bigger == NULL)
         {
-            free(font);
+            gcalloc_free(font);
             return FONT_NONE;
         }
         r->fonts = bigger;
@@ -411,13 +412,13 @@ static void op_backend_destroy(gcontext_t *gc)
 
 gcontext_t *gcontext_initrecord(void)
 {
-    gcontext_t *gc = (gcontext_t *)calloc(1, sizeof(gcontext_t));
-    recorder_t *r = (recorder_t *)calloc(1, sizeof(recorder_t));
+    gcontext_t *gc = (gcontext_t *)gcalloc_calloc(1, sizeof(gcontext_t));
+    recorder_t *r = (recorder_t *)gcalloc_calloc(1, sizeof(recorder_t));
 
     if (gc == NULL || r == NULL)
     {
-        free(gc);
-        free(r);
+        gcalloc_free(gc);
+        gcalloc_free(r);
         return NULL;
     }
     r->char_width = 8;
@@ -467,12 +468,12 @@ void gcrecord_destroy(gcontext_t *gc)
     r = recorder_of(gc);
     for (i = 0; i < r->font_count; i++)
     {
-        free(r->fonts[i]);
+        gcalloc_free(r->fonts[i]);
     }
-    free(r->fonts);
-    free(r->records);
-    free(r);
-    free(gc);
+    gcalloc_free(r->fonts);
+    gcalloc_free(r->records);
+    gcalloc_free(r);
+    gcalloc_free(gc);
 }
 
 int gcrecord_count(const gcontext_t *gc)

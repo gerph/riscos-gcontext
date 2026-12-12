@@ -12,6 +12,7 @@
 
 #include "font.h"
 #include "gcontext.h"
+#include "gcalloc.h"
 
 /* Define this to debug this file */
 //#define DEBUG
@@ -91,6 +92,7 @@ typedef struct gcontext_svg_text_s
     char *text;
     int32_t x;
     int32_t y;
+    int32_t width;   /* The advance RISC OS measured for the text */
     colour_t fill;
 } gcontext_svg_text_t;
 
@@ -134,6 +136,9 @@ typedef struct gcontext_svg_s
 
     gcontext_svg_serial_t serialised;
     int32_t serialised_valid;
+
+    int32_t has_bounds;       /* 1 if the client set the document's bounds */
+    bbox_t bounds;            /* Those bounds, as the document's units */
 } gcontext_svg_t;
 
 static void gcontext_svg_line_end(gcontext_t *gc);
@@ -168,7 +173,7 @@ static void gcontext_svg_rectoutline(gcontext_t *gc,
  ******************************************************************/
 static void gcontext_svg_free_serial(gcontext_svg_t *svg)
 {
-    free(svg->serialised.data);
+    gcalloc_free(svg->serialised.data);
     svg->serialised.data = NULL;
     svg->serialised.length = 0;
     svg->serialised.capacity = 0;
@@ -201,7 +206,7 @@ static char *gcontext_svg_strdup(const char *src)
         return NULL;
 
     length = strlen(src) + 1;
-    copy = malloc(length);
+    copy = gcalloc_malloc(length);
     if (copy == NULL)
         return NULL;
 
@@ -353,15 +358,15 @@ static void gcontext_svg_free_object(gcontext_svg_object_t *object)
     switch (object->type)
     {
         case gcontext_svg_object_path:
-            free(object->data.path.points);
+            gcalloc_free(object->data.path.points);
             break;
 
         case gcontext_svg_object_text:
-            free(object->data.text.text);
+            gcalloc_free(object->data.text.text);
             break;
     }
 
-    free(object);
+    gcalloc_free(object);
 }
 
 /*************************************************** Gerph *********
@@ -423,7 +428,7 @@ static int gcontext_svg_serial_reserve(gcontext_svg_serial_t *serial,
     while (capacity < wanted)
         capacity <<= 1;
 
-    newdata = realloc(serial->data, capacity);
+    newdata = gcalloc_realloc(serial->data, capacity);
     if (newdata == NULL)
         return 0;
 
@@ -487,7 +492,10 @@ static int gcontext_svg_serial_addint(gcontext_svg_serial_t *serial,
 
 /*************************************************** Gerph *********
  Function:     gcontext_svg_serial_addescaped
- Description:  Append XML-escaped text to a serial buffer
+ Description:  Append XML-escaped text to a serial buffer, leaving out
+               the control characters XML does not allow, and writing
+               characters above 127 as character references (Latin-1's
+               code points; RISC OS Latin-1's &80-&9F are not mapped)
  Parameters:   serial-> serial buffer
                str = text to escape and append
                length = number of characters to process
@@ -505,6 +513,9 @@ static int gcontext_svg_serial_addescaped(gcontext_svg_serial_t *serial,
         char ch;
 
         ch = str[index];
+        /* XML 1.0 allows no control characters but tab, LF and CR */
+        if ((unsigned char) ch < 32 && ch != '\t' && ch != '\n' && ch != '\r')
+            continue;
         switch (ch)
         {
             case '&':  entity = "&amp;"; break;
@@ -518,6 +529,17 @@ static int gcontext_svg_serial_addescaped(gcontext_svg_serial_t *serial,
         if (entity != NULL)
         {
             if (!gcontext_svg_serial_addstr(serial, entity))
+                return 0;
+        }
+        else if ((unsigned char) ch >= 128)
+        {
+            /* As a character reference, so that the document is ASCII and
+               read correctly whatever encoding a viewer assumes. Latin-1
+               is the same as Unicode from &A0; RISC OS Latin-1's &80-&9F
+               are not mapped. */
+            if (!gcontext_svg_serial_addstr(serial, "&#") ||
+                !gcontext_svg_serial_addint(serial, (int32_t) (unsigned char) ch) ||
+                !gcontext_svg_serial_addstr(serial, ";"))
                 return 0;
         }
         else
@@ -569,7 +591,7 @@ static gcontext_svg_object_t *gcontext_svg_new_path(colour_t fill,
 {
     gcontext_svg_object_t *object;
 
-    object = calloc(1, sizeof(*object));
+    object = gcalloc_calloc(1, sizeof(*object));
     if (object == NULL)
         return NULL;
 
@@ -602,7 +624,7 @@ static int gcontext_svg_path_addpoint(gcontext_svg_object_t *object,
     if (path->used == path->allocated)
     {
         allocated = path->allocated ? path->allocated * 2 : 8;
-        points = realloc(path->points, allocated * sizeof(*points));
+        points = gcalloc_realloc(path->points, allocated * sizeof(*points));
         if (points == NULL)
             return 0;
         path->points = points;
@@ -743,22 +765,19 @@ static coords_t gcontext_svg_emit_text(gcontext_t *gc,
     end.x = x + bounds.xoffset;
     end.y = y;
 
-    if (bg != COLOUR_NONE)
-    {
-        bbox_t bbox;
-        bbox = gcontext_svg_text_bbox(x, y, &bounds);
-        gc->rectangle_fill(gc, bg, bbox.x0, bbox.y0, bbox.x1, bbox.y1);
-    }
+    /* No box is filled behind the text, as on the screen: the background
+       colour is only for blending anti-aliased text with what is beneath */
+    (void) bg;
 
-    object = calloc(1, sizeof(*object));
+    object = gcalloc_calloc(1, sizeof(*object));
     if (object == NULL)
         return end;
 
     textlength = (size_t) strsize + 1;
-    object->data.text.text = malloc(textlength);
+    object->data.text.text = gcalloc_malloc(textlength);
     if (object->data.text.text == NULL)
     {
-        free(object);
+        gcalloc_free(object);
         return end;
     }
 
@@ -769,6 +788,7 @@ static coords_t gcontext_svg_emit_text(gcontext_t *gc,
     object->data.text.font = font;
     object->data.text.x = x;
     object->data.text.y = y;
+    object->data.text.width = bounds.xoffset;
     object->data.text.fill = fg;
     gcontext_svg_append_object(gc, object);
 
@@ -780,7 +800,8 @@ static coords_t gcontext_svg_emit_text(gcontext_t *gc,
  Description:  Emit a filled rectangle
  Parameters:   gc-> graphics context
                colour = fill colour
-               x0,y0,x1,y1 = rectangle corners
+               x0,y0,x1,y1 = rectangle corners, inclusive, in either
+                             order
  Returns:      none
  ******************************************************************/
 static void gcontext_svg_rectangle_fill(gcontext_t *gc,
@@ -792,6 +813,25 @@ static void gcontext_svg_rectangle_fill(gcontext_t *gc,
 
     if (gc->clipstate == cs_suppress)
         return;
+
+    /* Rectangles are inclusive of both corners, as on the screen, where
+       the pixels at both corners are filled: so the shape reaches 1 OS
+       unit beyond the higher corner. Callers may give the corners either
+       way round. */
+    if (x0 > x1)
+    {
+        int32_t t = x0;
+        x0 = x1;
+        x1 = t;
+    }
+    if (y0 > y1)
+    {
+        int32_t t = y0;
+        y0 = y1;
+        y1 = t;
+    }
+    x1 += 1;
+    y1 += 1;
 
     object = gcontext_svg_new_path(colour, (colour_t) COLOUR_NONE, gcontext_svg_linestyle_solid);
     if (object == NULL)
@@ -1173,7 +1213,7 @@ static font_t gcontext_svg_findfont(gcontext_t *gc,
     if (gcontext_svg_findfontrecord(svg, handle) != NULL)
         return handle;
 
-    font = calloc(1, sizeof(*font));
+    font = gcalloc_calloc(1, sizeof(*font));
     if (font == NULL)
     {
         fontfallback_losefont(gc, handle);
@@ -1183,7 +1223,7 @@ static font_t gcontext_svg_findfont(gcontext_t *gc,
     fontname = gcontext_svg_strdup(name ? name : "Trinity.Medium");
     if (fontname == NULL)
     {
-        free(font);
+        gcalloc_free(font);
         fontfallback_losefont(gc, handle);
         return FONT_NONE;
     }
@@ -1515,10 +1555,10 @@ static int gcontext_svg_serialise_clipdefs(gcontext_svg_t *svg,
                     bbox_t *newfound;
 
                     allocated = allocated ? allocated * 2 : 4;
-                    newfound = realloc(found, allocated * sizeof(*found));
+                    newfound = gcalloc_realloc(found, allocated * sizeof(*found));
                     if (newfound == NULL)
                     {
-                        free(found);
+                        gcalloc_free(found);
                         return 0;
                     }
                     found = newfound;
@@ -1534,7 +1574,7 @@ static int gcontext_svg_serialise_clipdefs(gcontext_svg_t *svg,
     {
         if (!gcontext_svg_serial_addstr(serial, "  <defs>\n"))
         {
-            free(found);
+            gcalloc_free(found);
             return 0;
         }
 
@@ -1559,14 +1599,14 @@ static int gcontext_svg_serialise_clipdefs(gcontext_svg_t *svg,
                 !gcontext_svg_serial_addint(serial, sy1 - sy0) ||
                 !gcontext_svg_serial_addstr(serial, "\"/></clipPath>\n"))
             {
-                free(found);
+                gcalloc_free(found);
                 return 0;
             }
         }
 
         if (!gcontext_svg_serial_addstr(serial, "  </defs>\n"))
         {
-            free(found);
+            gcalloc_free(found);
             return 0;
         }
     }
@@ -1732,7 +1772,17 @@ static int gcontext_svg_serialise_text(const gcontext_svg_object_t *object,
     int32_t sx, sy;
 
     text = &object->data.text;
-    fontsize = (object->bbox.y1 - object->bbox.y0);
+    if (text->font != NULL && text->font->ysize > 0)
+    {
+        /* The size the font was found at: sixteenths of a point, and a
+           point is 2.5 OS units, the units of the document */
+        fontsize = text->font->ysize * 5 / 32;
+    }
+    else
+    {
+        /* The system font has no size of its own; use its height */
+        fontsize = (object->bbox.y1 - object->bbox.y0);
+    }
     if (fontsize <= 0)
         fontsize = 1;
 
@@ -1751,6 +1801,17 @@ static int gcontext_svg_serialise_text(const gcontext_svg_object_t *object,
         !gcontext_svg_serial_addint(serial, fontsize) ||
         !gcontext_svg_serial_addstr(serial, "\""))
         return 0;
+
+    /* Stretched to the advance RISC OS measured, so that the viewer's font
+       takes the width the RISC OS font does (and a font found wider or
+       narrower than it is high keeps its proportions) */
+    if (text->width > 0)
+    {
+        if (!gcontext_svg_serial_addstr(serial, " textLength=\"") ||
+            !gcontext_svg_serial_addint(serial, text->width) ||
+            !gcontext_svg_serial_addstr(serial, "\" lengthAdjust=\"spacingAndGlyphs\""))
+            return 0;
+    }
 
     if (bold)
     {
@@ -1817,6 +1878,8 @@ static int32_t gcontext_svg_build_serialised(gcontext_t *gc)
         bounds.x1 = 0;
         bounds.y1 = 0;
     }
+    if (svg->has_bounds)
+        bounds = svg->bounds;
 
     width = bounds.x1 - bounds.x0;
     height = bounds.y1 - bounds.y0;
@@ -1856,14 +1919,14 @@ static int32_t gcontext_svg_build_serialised(gcontext_t *gc)
 
         if (!ok)
         {
-            free(clips);
+            gcalloc_free(clips);
             gcontext_svg_free_serial(svg);
             return -1;
         }
         object = object->next;
     }
 
-    free(clips);
+    gcalloc_free(clips);
 
     if (!gcontext_svg_serial_addstr(&svg->serialised, "</svg>\n"))
     {
@@ -1967,14 +2030,14 @@ static void gcontext_svg_backend_destroy(gcontext_t *gc)
         nextfont = font->next;
         if (!font->released && font->handle != FONT_NONE)
             fontfallback_losefont(gc, font->handle);
-        free(font->name);
-        free(font);
+        gcalloc_free(font->name);
+        gcalloc_free(font);
         font = nextfont;
     }
 
     gcontext_svg_free_serial(svg);
-    free(svg->filename);
-    free(svg);
+    gcalloc_free(svg->filename);
+    gcalloc_free(svg);
     gc->backend_private = NULL;
 }
 
@@ -1995,14 +2058,14 @@ static gcontext_t *gcontext_initsvg_common(gcontext_svg_target_t target,
     gcontext_t *gc;
     gcontext_svg_t *svg;
 
-    gc = calloc(1, sizeof(*gc));
+    gc = gcalloc_calloc(1, sizeof(*gc));
     if (gc == NULL)
         return NULL;
 
-    svg = calloc(1, sizeof(*svg));
+    svg = gcalloc_calloc(1, sizeof(*svg));
     if (svg == NULL)
     {
-        free(gc);
+        gcalloc_free(gc);
         return NULL;
     }
 
@@ -2011,8 +2074,8 @@ static gcontext_t *gcontext_initsvg_common(gcontext_svg_target_t target,
         svg->filename = gcontext_svg_strdup(filename);
         if (svg->filename == NULL)
         {
-            free(svg);
-            free(gc);
+            gcalloc_free(svg);
+            gcalloc_free(gc);
             return NULL;
         }
     }
@@ -2109,4 +2172,36 @@ int32_t gcontext_svg_datasize(struct gcontext_s *gc)
         return -1;
 
     return gc->backend_datasize(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:     gcontext_svg_setbounds
+ Description:  Set the bounds of the document, instead of the bounds of
+               what is drawn
+ Parameters:   gc-> graphics context
+               bbox-> the bounds, in OS units, exclusive at the right
+                      and top, or NULL to use the bounds of what is drawn
+ Returns:      1 if set, 0 if gc is not a SVG context
+ ******************************************************************/
+int gcontext_svg_setbounds(struct gcontext_s *gc, const bbox_t *bbox)
+{
+    gcontext_svg_t *doc;
+    bbox_t box;
+
+    if (gc == NULL || gc->backend_datasize != gcontext_svg_backend_datasize)
+        return 0;
+    doc = gc->backend_private;
+    if (bbox == NULL)
+    {
+        doc->has_bounds = 0;
+    }
+    else
+    {
+        box = *bbox;
+
+        doc->bounds = box;
+        doc->has_bounds = 1;
+    }
+    doc->serialised_valid = 0;
+    return 1;
 }

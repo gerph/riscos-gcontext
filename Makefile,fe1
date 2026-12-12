@@ -33,6 +33,7 @@ OBJS       = o.border \
              o.font \
              o.clipping \
              o.gcontext \
+             o.gcalloc \
              o.gcontext_drawfile \
              o.gcontext_svg \
              o.gcrecord \

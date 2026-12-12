@@ -1,0 +1,75 @@
+/*******************************************************************
+ * File:        gcalloc
+ * Purpose:     Allocation within the library, through the allocator
+ *              the client set with gcontext_setallocator
+ * Author:      Gerph
+ ******************************************************************/
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "gcontext.h"
+#include "gcalloc.h"
+
+/* The allocator in use: the C library's until the client sets another */
+static int custom = 0;
+static gcontext_allocator_t allocator;
+
+
+/*************************************************** Gerph *********
+ Function:      gcontext_setallocator
+ Description:   Set how the library allocates memory
+ Parameters:    see h.gcontext
+ Returns:       none
+ ******************************************************************/
+void gcontext_setallocator(const gcontext_allocator_t *alloc)
+{
+    if (alloc == NULL)
+    {
+        custom = 0;
+        return;
+    }
+    allocator = *alloc;
+    custom = 1;
+}
+
+
+void *gcalloc_malloc(size_t size)
+{
+    return custom ? allocator.alloc(size) : malloc(size);
+}
+
+
+void *gcalloc_calloc(size_t count, size_t size)
+{
+    void *block;
+    size_t total;
+
+    if (!custom)
+        return calloc(count, size);
+
+    if (size != 0 && count > ((size_t) -1) / size)
+        return NULL;
+    total = count * size;
+    block = allocator.alloc(total);
+    if (block != NULL)
+        memset(block, 0, total);
+    return block;
+}
+
+
+void *gcalloc_realloc(void *block, size_t size)
+{
+    return custom ? allocator.realloc(block, size) : realloc(block, size);
+}
+
+
+void gcalloc_free(void *block)
+{
+    if (block == NULL)
+        return;
+    if (custom)
+        allocator.free(block);
+    else
+        free(block);
+}

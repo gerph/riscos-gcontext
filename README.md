@@ -142,6 +142,12 @@ The DrawFile back end also has `_scaled` forms of its calls, which scale and
 move the output. With a memory output, pass a `NULL` buffer to find the size
 needed (`gcontext_drawfile_datasize(gc)` or `gcontext_svg_datasize(gc)`).
 
+A DrawFile's and an SVG's bounds are normally those of what is drawn, which
+includes the full bounds of each font's text. A drawing of a page with a fixed
+size can give its bounds instead, with `gcontext_drawfile_setbounds(gc, &box)`
+or `gcontext_svg_setbounds(gc, &box)`: the DrawFile's header, or the SVG's size
+and `viewBox`, are then the box (and an SVG shows nothing beyond it).
+
 Not every back end supports every operation:
 
 | Operation | Screen | DrawFile | SVG | Recording |
@@ -159,8 +165,59 @@ The DrawFile back end drops objects which lie wholly outside the clipping
 rectangle, but does not cut those which cross it. The recording back end notes
 each operation instead of drawing it.
 
+The file back ends draw what the screen draws. Text is painted with no box
+behind it in every back end: the background colour given with the text is only
+what anti-aliased text is blended towards on the screen, so fill a box yourself
+if you want one. (Before 0.13 the DrawFile and SVG back ends filled the text's
+bounds with the background colour.)
+
+A filled rectangle covers both of its corners, as the screen fills the pixels at
+both, so a cell 32 units wide at x is filled from x to x + 31. The DrawFile and
+SVG back ends therefore draw a filled rectangle to 1 OS unit beyond its higher
+corner, so that neighbouring rectangles meet with no gap. Before 0.13 they drew
+it only to the higher corner, which left a hairline between rectangles; files
+made by programs using 0.13 have their filled rectangles 1 OS unit larger.
+Outlined rectangles are lines, and are drawn as before.
+
+SVG documents are plain ASCII, declared as UTF-8: text characters above 127
+are written as character references (`&#188;`), so a document is read
+correctly whatever encoding a viewer assumes. Latin-1 text (the RISC OS
+default) gives the right characters; the RISC OS characters at &80-&9F are
+written as their codes, and are not mapped to their Unicode equivalents.
+Control characters other than tab, LF and CR are left out, as XML does not
+allow them. Text is given at the height its font was found at, and stretched
+(`textLength`) to the width the RISC OS font measured, so that a font found
+wider or narrower than it is high keeps its proportions, and text takes the
+room it takes on the screen. Before 0.13 documents were declared as UTF-8 but
+written in Latin-1, so text with characters above 127 made them unreadable,
+and text was sized by the height of the font's bounding box, which made it
+larger than asked for, with its width left to the viewer's font.
+
 Image plotting on the screen needs the ImageFileRender module, with a renderer
 for the file type.
+
+### Memory
+
+The library allocates its memory through the C library unless its client says
+otherwise. A module's C library allocates every block in the RMA, which all
+modules share; a DrawFile or SVG of a busy drawing needs thousands of small
+blocks (an object, its text and the output for each piece). A module can give
+the library functions that allocate from its own dynamic area or pool instead,
+before it makes any context:
+
+```c
+static const gcontext_allocator_t allocator = {
+    my_alloc, my_realloc, my_free      /* as malloc, realloc and free */
+};
+
+gcontext_setallocator(&allocator);     /* in the module's initialisation */
+...
+gcontext_setallocator(NULL);           /* back to the C library, once no
+                                          context is left */
+```
+
+The setting is the library's, and so belongs to the one program or module
+which links it.
 
 The calls are described in [h/gcontext](h/gcontext), [h/border](h/border),
 [h/screen](h/screen) and [h/gcrecord](h/gcrecord).
@@ -197,6 +254,11 @@ Run the tests of the recording back end, on the host and then on RISC OS:
     make -C tests/host
     riscos-amu -f MakefileTestRecord,fe1
     riscos-build-run aif32 --command aif32.test_record
+
+Check that the DrawFile and SVG back ends draw what the screen does (this needs
+the Font Manager, so it runs under Pyromaniac locally):
+
+    riscos-amu -f MakefileTestFiles,fe1 test
 
 Count the SWIs the screen back end makes for a teletext-like screen, with the
 cached state (`0` for the system font, `2` for the Font Manager; add `uncached`

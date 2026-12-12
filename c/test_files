@@ -1,0 +1,687 @@
+/*******************************************************************
+ * File:        test_files
+ * Purpose:     Check that the DrawFile and SVG back ends draw what
+ *              the screen does: text with no box behind it, and
+ *              rectangles inclusive of both corners; and that SVG text
+ *              is well-formed in its declared encoding, at the size
+ *              its font was found at; and that the library allocates
+ *              through the allocator the client sets
+ * Author:      Gerph
+ *
+ * Each check draws into a memory DrawFile or SVG (sized first, then
+ * drawn again into a buffer of that size) and examines the bytes.
+ * Text is measured with the Font Manager, so this runs on RISC OS
+ * (or Pyromaniac) with Homerton.Medium available.
+ *
+ * Usage:  test_files
+ *         Prints each check that fails, then a summary, and exits
+ *         with EXIT_FAILURE if any failed.
+ ******************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <stdint.h>
+
+#include "gcontext.h"
+
+#define TEST_FONT_NAME  "Homerton.Medium"
+#define TEST_FONT_SIZE  (12 * 16)
+
+/* DrawFile object types */
+#define DRAWOBJ_FONTLIST  (0)
+#define DRAWOBJ_TEXT      (1)
+#define DRAWOBJ_PATH      (2)
+#define DRAWOBJ_TRANSTEXT (12)
+
+/* The size of the DrawFile header, before the first object */
+#define DRAWFILE_HEADERSIZE (40)
+
+/* Offsets in a path object of a rectangle: the bounding box, and the
+   coordinates of the first and third points (the lower and the higher
+   corner, as the back end writes move x0,y0, line x0,y1, line x1,y1) */
+#define PATH_BBOX          (8)
+#define PATH_FIRSTPOINT_X  (44)
+#define PATH_FIRSTPOINT_Y  (48)
+#define PATH_THIRDPOINT_X  (68)
+#define PATH_THIRDPOINT_Y  (72)
+
+/* Draw units in an OS unit */
+#define DRAWUNITS (256)
+
+/* A drawing function, given the context to draw into */
+typedef void (*test_draw_t)(gcontext_t *gc);
+
+/* The kinds of output a check can draw into */
+typedef enum test_output_e {
+    test_output_drawfile,
+    test_output_svg
+} test_output_t;
+
+static int checks = 0;
+static int failures = 0;
+
+/* Called as CHECK(cond, ("format", args)); the message is a
+   parenthesised argument list as the compiler has no variadic macros */
+#define CHECK(cond, msg) \
+    do \
+    { \
+        checks++; \
+        if (!(cond)) \
+        { \
+            failures++; \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            test_message msg; \
+        } \
+    } while (0)
+
+/*************************************************** Gerph *********
+ Function:      test_message
+ Description:   Print the message of a failed check, with a newline
+ Parameters:    fmt = printf format, and its arguments
+ Returns:       none
+ ******************************************************************/
+static void test_message(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    vprintf(fmt, args);
+    va_end(args);
+    printf("\n");
+}
+
+/*************************************************** Gerph *********
+ Function:      test_readword
+ Description:   Read a little-endian word from a buffer
+ Parameters:    data-> the buffer
+                offset = the byte offset of the word
+ Returns:       the word
+ ******************************************************************/
+static int32_t test_readword(const unsigned char *data, size_t offset)
+{
+    return (int32_t) ((uint32_t) data[offset] |
+                      ((uint32_t) data[offset + 1] << 8) |
+                      ((uint32_t) data[offset + 2] << 16) |
+                      ((uint32_t) data[offset + 3] << 24));
+}
+
+/*************************************************** Gerph *********
+ Function:      test_render
+ Description:   Draw into a memory DrawFile or SVG: once to find the
+                size, then into a buffer of that size
+ Parameters:    output = the kind of output
+                draw = the function which draws
+                sizep-> receives the size of the data
+ Returns:       the data (to be freed by the caller, with a zero byte
+                after it), or NULL if it failed
+ ******************************************************************/
+static unsigned char *test_render(test_output_t output, test_draw_t draw,
+                                  int32_t *sizep)
+{
+    gcontext_t *gc;
+    unsigned char *buffer;
+    int32_t size;
+    int32_t written;
+
+    *sizep = 0;
+    gc = (output == test_output_drawfile) ? gcontext_initdrawfilememory(NULL, 0)
+                                          : gcontext_initsvgmemory(NULL, 0);
+    if (gc == NULL)
+        return NULL;
+    draw(gc);
+    size = (output == test_output_drawfile) ? gcontext_drawfile_datasize(gc)
+                                            : gcontext_svg_datasize(gc);
+    gcontext_destroy(gc);
+    if (size <= 0)
+        return NULL;
+
+    buffer = malloc((size_t) size + 1);
+    if (buffer == NULL)
+        return NULL;
+
+    gc = (output == test_output_drawfile)
+             ? gcontext_initdrawfilememory(buffer, (size_t) size)
+             : gcontext_initsvgmemory(buffer, (size_t) size);
+    if (gc == NULL)
+    {
+        free(buffer);
+        return NULL;
+    }
+    draw(gc);
+    written = (output == test_output_drawfile) ? gcontext_drawfile_finalise(gc)
+                                               : gcontext_svg_finalise(gc);
+    gcontext_destroy(gc);
+    if (written != size)
+    {
+        free(buffer);
+        return NULL;
+    }
+    buffer[size] = '\0';
+    *sizep = size;
+    return buffer;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_countobjects
+ Description:   Count the objects of one type in a DrawFile
+ Parameters:    data-> the DrawFile
+                size = its size
+                type = the object type to count
+ Returns:       the number of objects of that type, or -1 if the file
+                is not well formed
+ ******************************************************************/
+static int test_countobjects(const unsigned char *data, int32_t size,
+                             int32_t type)
+{
+    int32_t offset = DRAWFILE_HEADERSIZE;
+    int count = 0;
+
+    while (offset + 8 <= size)
+    {
+        int32_t objsize = test_readword(data, (size_t) offset + 4);
+        if (objsize < 8 || offset + objsize > size)
+            return -1;
+        if (test_readword(data, (size_t) offset) == type)
+            count++;
+        offset += objsize;
+    }
+    return (offset == size) ? count : -1;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_countstring
+ Description:   Count the times a string appears in some data
+ Parameters:    data-> the data, terminated by a zero byte
+                what-> the string to look for
+ Returns:       the number of times it appears
+ ******************************************************************/
+static int test_countstring(const unsigned char *data, const char *what)
+{
+    const char *at = (const char *) data;
+    int count = 0;
+
+    while ((at = strstr(at, what)) != NULL)
+    {
+        count++;
+        at += strlen(what);
+    }
+    return count;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_textwithbackground
+ Description:   Paint text with a background colour, as a caller does
+                when it has filled the background itself
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_textwithbackground(gcontext_t *gc)
+{
+    font_t font;
+
+    font = gc->text_findfont(gc, TEST_FONT_NAME, TEST_FONT_SIZE,
+                             TEST_FONT_SIZE);
+    gc->text_paint(gc, font, 100, 200, COLOUR_RGB(0, 0, 255),
+                   COLOUR_RGB(255, 255, 0), "Text", GCONTEXT_ZEROTERM);
+    gc->text_paintattrib(gc, font, 100, 300, 400, 340, "Box", 3,
+                         COLOUR_RGB(0, 0, 255), COLOUR_RGB(255, 255, 0),
+                         FONTATTRIB_ALIGN_HCENTRE | FONTATTRIB_ALIGN_VCENTRE |
+                         FONTATTRIB_NOBLEND);
+    gc->text_losefont(gc, font);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_textbackground
+ Description:   Check that text painted with a background colour has
+                no box drawn behind it, in either back end
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_textbackground(void)
+{
+    unsigned char *data;
+    int32_t size;
+
+    data = test_render(test_output_drawfile, test_draw_textwithbackground,
+                       &size);
+    CHECK(data != NULL, ("DrawFile with text could not be made"));
+    if (data != NULL)
+    {
+        int text = test_countobjects(data, size, DRAWOBJ_TEXT) +
+                   test_countobjects(data, size, DRAWOBJ_TRANSTEXT);
+        int paths = test_countobjects(data, size, DRAWOBJ_PATH);
+        CHECK(text == 2, ("DrawFile has %d text objects, expected 2", text));
+        CHECK(paths == 0, ("DrawFile has %d paths behind text, expected 0",
+                           paths));
+        free(data);
+    }
+
+    data = test_render(test_output_svg, test_draw_textwithbackground, &size);
+    CHECK(data != NULL, ("SVG with text could not be made"));
+    if (data != NULL)
+    {
+        int text = test_countstring(data, "<text ");
+        int paths = test_countstring(data, "<path ");
+        CHECK(text == 2, ("SVG has %d <text> elements, expected 2", text));
+        CHECK(paths == 0, ("SVG has %d <path> elements behind text, "
+                           "expected 0", paths));
+        free(data);
+    }
+}
+
+/*************************************************** Gerph *********
+ Function:      test_findobject
+ Description:   Find the first object of one type in a DrawFile
+ Parameters:    data-> the DrawFile
+                size = its size
+                type = the object type to find
+ Returns:       the offset of the object, or -1 if there is none
+ ******************************************************************/
+static int32_t test_findobject(const unsigned char *data, int32_t size,
+                               int32_t type)
+{
+    int32_t offset = DRAWFILE_HEADERSIZE;
+
+    while (offset + 8 <= size)
+    {
+        int32_t objsize = test_readword(data, (size_t) offset + 4);
+        if (objsize < 8 || offset + objsize > size)
+            return -1;
+        if (test_readword(data, (size_t) offset) == type)
+            return offset;
+        offset += objsize;
+    }
+    return -1;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_rectangle
+ Description:   Fill a cell of 32 by 40 OS units at the origin, ending
+                at its last unit, as a caller does for the screen
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_rectangle(gcontext_t *gc)
+{
+    gc->rectangle_fill(gc, COLOUR_RGB(255, 0, 0), 0, 0, 31, 39);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_rectanglereversed
+ Description:   Fill the same cell with its corners the other way round
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_rectanglereversed(gcontext_t *gc)
+{
+    gc->rectangle_fill(gc, COLOUR_RGB(255, 0, 0), 31, 39, 0, 0);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_rectangle
+ Description:   Check that a filled rectangle in a file covers both of
+                its corners, so that it is 32 by 40 OS units
+ Parameters:    draw = the function which draws it
+                what = what it draws, for the messages
+ Returns:       none
+ ******************************************************************/
+static void test_rectangle(test_draw_t draw, const char *what)
+{
+    unsigned char *data;
+    int32_t size;
+
+    data = test_render(test_output_drawfile, draw, &size);
+    CHECK(data != NULL, ("DrawFile of %s could not be made", what));
+    if (data != NULL)
+    {
+        int32_t path = test_findobject(data, size, DRAWOBJ_PATH);
+        CHECK(path >= 0, ("DrawFile of %s has no path", what));
+        if (path >= 0)
+        {
+            int32_t x0 = test_readword(data, (size_t) (path + PATH_FIRSTPOINT_X));
+            int32_t y0 = test_readword(data, (size_t) (path + PATH_FIRSTPOINT_Y));
+            int32_t x1 = test_readword(data, (size_t) (path + PATH_THIRDPOINT_X));
+            int32_t y1 = test_readword(data, (size_t) (path + PATH_THIRDPOINT_Y));
+            CHECK(x0 == 0 && y0 == 0,
+                  ("DrawFile %s starts at %d,%d, expected 0,0", what,
+                   (int) (x0 / DRAWUNITS), (int) (y0 / DRAWUNITS)));
+            CHECK(x1 == 32 * DRAWUNITS && y1 == 40 * DRAWUNITS,
+                  ("DrawFile %s reaches %d,%d (Draw units %d,%d), "
+                   "expected 32,40", what,
+                   (int) (x1 / DRAWUNITS), (int) (y1 / DRAWUNITS),
+                   (int) x1, (int) y1));
+            CHECK(test_readword(data, (size_t) (path + PATH_BBOX + 8)) >=
+                      32 * DRAWUNITS &&
+                  test_readword(data, (size_t) (path + PATH_BBOX + 12)) >=
+                      40 * DRAWUNITS,
+                  ("DrawFile %s bounding box does not reach 32,40", what));
+        }
+        free(data);
+    }
+
+    data = test_render(test_output_svg, draw, &size);
+    CHECK(data != NULL, ("SVG of %s could not be made", what));
+    if (data != NULL)
+    {
+        CHECK(test_countstring(data, "width=\"32\" height=\"40\"") == 1,
+              ("SVG of %s is not 32 by 40: %s", what, (const char *) data));
+        CHECK(test_countstring(data, "d=\"M0,40 L0,0 L32,0 L32,40 Z\"") == 1,
+              ("SVG %s path is not 32 by 40: %s", what, (const char *) data));
+        free(data);
+    }
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_latin1
+ Description:   Paint text with Latin-1 characters above 127 (a pound
+                sign, a quarter, and RISC OS Latin-1's &92) and a
+                control character, in a 12 point font
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_latin1(gcontext_t *gc)
+{
+    static const char text[] = "\xA3" "1\xBC" "\x92" "\x07" "end";
+    font_t font;
+
+    font = gc->text_findfont(gc, TEST_FONT_NAME "\\ELatin1", TEST_FONT_SIZE,
+                             TEST_FONT_SIZE);
+    gc->text_paint(gc, font, 100, 200, (colour_t) COLOUR_NONE, COLOUR_RGB(0, 0, 0),
+                   text, GCONTEXT_ZEROTERM);
+    gc->text_losefont(gc, font);
+}
+
+/* The advance RISC OS measured for the tall text, in OS units */
+static int tall_width = 0;
+
+/*************************************************** Gerph *********
+ Function:      test_draw_tall
+ Description:   Paint a character in a font found twice as high as it is
+                wide (12 by 24 points), as teletext double height is,
+                and remember the advance RISC OS measures for it
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_tall(gcontext_t *gc)
+{
+    font_t font;
+    stringbounds_t bounds;
+
+    font = gc->text_findfont(gc, TEST_FONT_NAME, TEST_FONT_SIZE,
+                             TEST_FONT_SIZE * 2);
+    gc->text_getstringsize(gc, font, &bounds, -1, "W", 1, GCONTEXT_NOSPLIT);
+    tall_width = bounds.xoffset;
+    gc->text_paint(gc, font, 100, 200, (colour_t) COLOUR_NONE, COLOUR_RGB(0, 0, 0),
+                   "W", 1);
+    gc->text_losefont(gc, font);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_svgtext
+ Description:   Check that an SVG is plain ASCII, declared UTF-8, with
+                characters above 127 written as character references
+                and no control characters; and that text has its font's
+                y size and is stretched to the width RISC OS measured
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_svgtext(void)
+{
+    unsigned char *data;
+    int32_t size;
+
+    data = test_render(test_output_svg, test_draw_latin1, &size);
+    CHECK(data != NULL, ("SVG with Latin-1 text could not be made"));
+    if (data != NULL)
+    {
+        int32_t i;
+        int controls = 0;
+        int toplatin = 0;
+        for (i = 0; i < size; i++)
+        {
+            if (data[i] < 32 && data[i] != '\n')
+                controls++;
+            if (data[i] >= 128)
+                toplatin++;
+        }
+        CHECK(test_countstring(data, "encoding=\"UTF-8\"") == 1,
+              ("SVG is not declared as UTF-8: %.60s", (const char *) data));
+        CHECK(toplatin == 0, ("SVG has %d bytes above 127", toplatin));
+        CHECK(test_countstring(data, ">&#163;1&#188;&#146;end</text>") == 1,
+              ("SVG text is not the characters as references, without the "
+               "control character: %s", (const char *) data));
+        CHECK(controls == 0, ("SVG has %d control characters", controls));
+        /* 12 points is 30 OS units */
+        CHECK(test_countstring(data, "font-size=\"30\"") == 1,
+              ("SVG text is not at 30 units (12 points): %s",
+               (const char *) data));
+        free(data);
+    }
+
+    data = test_render(test_output_svg, test_draw_tall, &size);
+    CHECK(data != NULL, ("SVG with tall text could not be made"));
+    if (data != NULL)
+    {
+        char want[64];
+        /* 24 points is 60 OS units */
+        CHECK(test_countstring(data, "font-size=\"60\"") == 1,
+              ("SVG tall text is not at its y size, 60 units: %s",
+               (const char *) data));
+        sprintf(want, "textLength=\"%d\" lengthAdjust=\"spacingAndGlyphs\"",
+                tall_width);
+        CHECK(tall_width > 0 && test_countstring(data, want) == 1,
+              ("SVG tall text is not stretched to the %d units RISC OS "
+               "measured: %s", tall_width, (const char *) data));
+        free(data);
+    }
+}
+
+/* A counting allocator: each block has a word before it marking it as
+   ours, so that a block the library allocated some other way is seen when
+   it is freed or resized */
+#define COUNT_MAGIC (0x41434E54u)
+
+static int count_allocs = 0;    /* Blocks allocated (and resized from NULL) */
+static int count_frees = 0;     /* Blocks freed */
+static int count_foreign = 0;   /* Blocks freed or resized which were not ours */
+
+static void *count_alloc(size_t size)
+{
+    uint32_t *block = malloc(size + sizeof(uint32_t) * 2);
+    if (block == NULL)
+        return NULL;
+    block[0] = COUNT_MAGIC;
+    count_allocs++;
+    return block + 2;
+}
+
+static void count_free(void *ptr)
+{
+    uint32_t *block;
+    if (ptr == NULL)
+        return;
+    block = (uint32_t *) ptr - 2;
+    if (block[0] != COUNT_MAGIC)
+    {
+        count_foreign++;
+        return; /* Not ours; leaked rather than freed wrongly */
+    }
+    block[0] = 0;
+    count_frees++;
+    free(block);
+}
+
+static void *count_realloc(void *ptr, size_t size)
+{
+    uint32_t *block;
+    uint32_t *bigger;
+    if (ptr == NULL)
+        return count_alloc(size);
+    block = (uint32_t *) ptr - 2;
+    if (block[0] != COUNT_MAGIC)
+    {
+        count_foreign++;
+        return NULL;
+    }
+    bigger = realloc(block, size + sizeof(uint32_t) * 2);
+    if (bigger == NULL)
+        return NULL;
+    return bigger + 2;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_everything
+ Description:   Draw text in two fonts and some rectangles
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_everything(gcontext_t *gc)
+{
+    test_draw_textwithbackground(gc);
+    test_draw_latin1(gc);
+    test_draw_rectangle(gc);
+    test_draw_rectanglereversed(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_allocator
+ Description:   Check that every block a DrawFile and an SVG need is
+                allocated and freed through the allocator the client sets
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_allocator(void)
+{
+    static const gcontext_allocator_t counting = {
+        count_alloc, count_realloc, count_free
+    };
+    unsigned char *data;
+    int32_t size;
+    int i;
+
+    gcontext_setallocator(&counting);
+    for (i = 0; i < 2; i++)
+    {
+        const char *what = (i == 0) ? "DrawFile" : "SVG";
+        count_allocs = count_frees = count_foreign = 0;
+        data = test_render((i == 0) ? test_output_drawfile : test_output_svg,
+                           test_draw_everything, &size);
+        CHECK(data != NULL, ("%s could not be made with the counting allocator", what));
+        free(data);
+        CHECK(count_allocs > 0, ("%s used the allocator (%d blocks)", what, count_allocs));
+        CHECK(count_foreign == 0,
+              ("%s freed or resized %d blocks the allocator did not make",
+               what, count_foreign));
+        CHECK(count_frees == count_allocs,
+              ("%s freed %d of the %d blocks it allocated", what,
+               count_frees, count_allocs));
+    }
+    gcontext_setallocator(NULL);
+}
+
+/* The bounds set on the next drawing, or NULL for none */
+static const bbox_t *bounds_to_set = NULL;
+
+/*************************************************** Gerph *********
+ Function:      test_draw_bounded
+ Description:   Set the document's bounds (if bounds_to_set is not NULL),
+                and draw a rectangle and text which reach beyond them
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_bounded(gcontext_t *gc)
+{
+    if (bounds_to_set != NULL)
+    {
+        if (gcontext_drawfile_setbounds(gc, bounds_to_set) == 0 &&
+            gcontext_svg_setbounds(gc, bounds_to_set) == 0)
+            printf("FAIL: bounds could not be set\n");
+    }
+    gc->rectangle_fill(gc, COLOUR_RGB(255, 0, 0), -20, -20, 300, 200);
+    test_draw_textwithbackground(gc);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_bounds
+ Description:   Check that the bounds set are the document's, and that a
+                document whose bounds are not set is unchanged
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_bounds(void)
+{
+    static const bbox_t page = { 0, 0, 1280, 1000 };
+    unsigned char *plain, *bounded;
+    int32_t plainsize, boundedsize;
+    gcontext_t *gc;
+
+    /* DrawFile: the header gives the page; the objects are the same */
+    bounds_to_set = NULL;
+    plain = test_render(test_output_drawfile, test_draw_bounded, &plainsize);
+    bounds_to_set = &page;
+    bounded = test_render(test_output_drawfile, test_draw_bounded, &boundedsize);
+    CHECK(plain != NULL && bounded != NULL, ("DrawFiles for the bounds could not be made"));
+    if (plain != NULL && bounded != NULL)
+    {
+        CHECK(test_readword(plain, 24) == -20 * DRAWUNITS,
+              ("a DrawFile without bounds starts at what is drawn (%d)",
+               (int) test_readword(plain, 24)));
+        CHECK(test_readword(bounded, 24) == 0 && test_readword(bounded, 28) == 0 &&
+              test_readword(bounded, 32) == 1280 * DRAWUNITS &&
+              test_readword(bounded, 36) == 1000 * DRAWUNITS,
+              ("a DrawFile with bounds has them in its header (%d,%d to %d,%d)",
+               (int) test_readword(bounded, 24), (int) test_readword(bounded, 28),
+               (int) test_readword(bounded, 32), (int) test_readword(bounded, 36)));
+        CHECK(plainsize == boundedsize &&
+              memcmp(plain + DRAWFILE_HEADERSIZE, bounded + DRAWFILE_HEADERSIZE,
+                     (size_t) plainsize - DRAWFILE_HEADERSIZE) == 0,
+              ("and its objects are the same as without them"));
+    }
+    free(plain);
+    free(bounded);
+
+    /* SVG: the size and viewBox are the page, measured from its top left */
+    bounds_to_set = NULL;
+    plain = test_render(test_output_svg, test_draw_bounded, &plainsize);
+    bounds_to_set = &page;
+    bounded = test_render(test_output_svg, test_draw_bounded, &boundedsize);
+    CHECK(plain != NULL && bounded != NULL, ("SVGs for the bounds could not be made"));
+    if (plain != NULL && bounded != NULL)
+    {
+        CHECK(test_countstring(plain, "width=\"1280\" height=\"1000\"") == 0,
+              ("an SVG without bounds is the size of what is drawn"));
+        CHECK(test_countstring(bounded, "width=\"1280\" height=\"1000\" viewBox=\"0 0 1280 1000\"") == 1,
+              ("an SVG with bounds is their size: %.200s", (const char *) bounded));
+        /* The rectangle from -20,-20 to 301,201 is drawn from the page's
+           top left, 1000 above it */
+        CHECK(test_countstring(bounded, "d=\"M-20,1020 L-20,799 L301,799 L301,1020 Z\"") == 1,
+              ("and it is drawn from the page's top left: %s", (const char *) bounded));
+    }
+    free(plain);
+    free(bounded);
+    bounds_to_set = NULL;
+
+    /* Bounds are refused by the other kind of context */
+    gc = gcontext_initsvgmemory(NULL, 0);
+    CHECK(gc != NULL && gcontext_drawfile_setbounds(gc, &page) == 0,
+          ("an SVG context refuses DrawFile bounds"));
+    gcontext_destroy(gc);
+    gc = gcontext_initdrawfilememory(NULL, 0);
+    CHECK(gc != NULL && gcontext_svg_setbounds(gc, &page) == 0,
+          ("a DrawFile context refuses SVG bounds"));
+    gcontext_destroy(gc);
+}
+
+int main(void)
+{
+    test_textbackground();
+    test_rectangle(test_draw_rectangle, "rectangle 0,0 to 31,39");
+    test_rectangle(test_draw_rectanglereversed, "rectangle 31,39 to 0,0");
+    test_svgtext();
+    test_allocator();
+    test_bounds();
+
+    printf("test_files: %d checks, %d failed\n", checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}

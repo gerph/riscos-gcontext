@@ -1,0 +1,54 @@
+/*******************************************************************
+ * File:        gcalloc
+ * Purpose:     Allocation within the library, through the allocator
+ *              the client set with gcontext_setallocator
+ * Author:      Gerph
+ *
+ * Every part of the library allocates through these, never through
+ * the C library directly, so that a client (a module, which would
+ * otherwise allocate every block in the shared RMA) can choose where
+ * the memory comes from. This header is internal to the library.
+ ******************************************************************/
+
+#ifndef GCALLOC_H
+#define GCALLOC_H
+
+#include <stddef.h>
+
+/*************************************************** Gerph *********
+ Function:      gcalloc_malloc
+ Description:   Allocate a block, as malloc
+ Parameters:    size = the size of the block
+ Returns:       the block, or NULL if there is no memory
+ ******************************************************************/
+void *gcalloc_malloc(size_t size);
+
+/*************************************************** Gerph *********
+ Function:      gcalloc_calloc
+ Description:   Allocate a block filled with zeros, as calloc
+ Parameters:    count = the number of elements
+                size = the size of each
+ Returns:       the block, or NULL if there is no memory (or the size
+                overflows)
+ ******************************************************************/
+void *gcalloc_calloc(size_t count, size_t size);
+
+/*************************************************** Gerph *********
+ Function:      gcalloc_realloc
+ Description:   Change the size of a block, as realloc
+ Parameters:    block-> the block, or NULL to allocate one
+                size = the new size
+ Returns:       the block, or NULL if there is no memory (the old block
+                is then unchanged)
+ ******************************************************************/
+void *gcalloc_realloc(void *block, size_t size);
+
+/*************************************************** Gerph *********
+ Function:      gcalloc_free
+ Description:   Free a block, as free
+ Parameters:    block-> the block, or NULL to do nothing
+ Returns:       none
+ ******************************************************************/
+void gcalloc_free(void *block);
+
+#endif

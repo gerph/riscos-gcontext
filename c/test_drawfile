@@ -188,12 +188,12 @@ static int test_drawfile_transform(void)
 
     if (test_drawfile_readword(buffer, 6) != 103 ||
         test_drawfile_readword(buffer, 7) != -190 ||
-        test_drawfile_readword(buffer, 8) != 112 ||
-        test_drawfile_readword(buffer, 9) != -170 ||
+        test_drawfile_readword(buffer, 8) != 115 ||
+        test_drawfile_readword(buffer, 9) != -165 ||
         test_drawfile_readword(buffer, 12) != 103 ||
         test_drawfile_readword(buffer, 13) != -190 ||
-        test_drawfile_readword(buffer, 14) != 112 ||
-        test_drawfile_readword(buffer, 15) != -170 ||
+        test_drawfile_readword(buffer, 14) != 115 ||
+        test_drawfile_readword(buffer, 15) != -165 ||
         test_drawfile_readword(buffer, 21) != 103 ||
         test_drawfile_readword(buffer, 22) != -190)
         goto finish;

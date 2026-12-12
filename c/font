@@ -18,6 +18,7 @@
 #include "font.h"
 #include "vdu5.h"
 #include "gcontext.h"
+#include "gcalloc.h"
 #include "vdustate.h"
 
 /* Define this to debug this file */
@@ -66,7 +67,7 @@ struct font_s {
 font_t font_findfont(gcontext_t *gc, const char *fontname, int xsize, int ysize)
 {
   _kernel_oserror *err;
-  font_t font = calloc(1, sizeof(*font));
+  font_t font = gcalloc_calloc(1, sizeof(*font));
   if (font == 0)
     return FONT_NONE;
   err = _swix(Font_FindFont, _INR(1,5)|_OUT(0), fontname, xsize, ysize, 0, 0,
@@ -74,7 +75,7 @@ font_t font_findfont(gcontext_t *gc, const char *fontname, int xsize, int ysize)
   if (err)
   {
     dprintf("FAILED: Could not find font %s\n", fontname);
-    free(font);
+    gcalloc_free(font);
     return FONT_NONE;
   }
   font->xsize = xsize;
@@ -100,7 +101,7 @@ void font_losefont(gcontext_t *gc, font_t font)
   if (font == NULL)
     return;
   _swix(Font_LoseFont, _IN(0), font->handle);
-  free(font);
+  gcalloc_free(font);
 }
 
 /*************************************************** Gerph *********
@@ -495,7 +496,7 @@ typedef struct fontfallback_s *fontfallback_t;
 font_t fontfallback_findfont(gcontext_t *gc, const char *fontname, int xsize, int ysize)
 {
   _kernel_oserror *err;
-  fontfallback_t font = calloc(1, sizeof(*font));
+  fontfallback_t font = gcalloc_calloc(1, sizeof(*font));
   if (font == 0)
     return FONT_NONE;
   err = _swix(Font_FindFont, _INR(1,5)|_OUT(0), fontname, xsize, ysize, 0, 0,
