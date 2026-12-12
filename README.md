@@ -159,6 +159,12 @@ The DrawFile back end drops objects which lie wholly outside the clipping
 rectangle, but does not cut those which cross it. The recording back end notes
 each operation instead of drawing it.
 
+The file back ends draw what the screen draws. Text is painted with no box
+behind it in every back end: the background colour given with the text is only
+what anti-aliased text is blended towards on the screen, so fill a box yourself
+if you want one. (Before 0.13 the DrawFile and SVG back ends filled the text's
+bounds with the background colour.)
+
 Image plotting on the screen needs the ImageFileRender module, with a renderer
 for the file type.
 
@@ -197,6 +203,11 @@ Run the tests of the recording back end, on the host and then on RISC OS:
     make -C tests/host
     riscos-amu -f MakefileTestRecord,fe1
     riscos-build-run aif32 --command aif32.test_record
+
+Check that the DrawFile and SVG back ends draw what the screen does (this needs
+the Font Manager, so it runs under Pyromaniac locally):
+
+    riscos-amu -f MakefileTestFiles,fe1 test
 
 Count the SWIs the screen back end makes for a teletext-like screen, with the
 cached state (`0` for the system font, `2` for the Font Manager; add `uncached`

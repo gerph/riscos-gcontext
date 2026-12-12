@@ -831,12 +831,9 @@ static coords_t gcontext_drawfile_emit_text(gcontext_t *gc,
     end.x = x + bounds.xoffset;
     end.y = y;
 
-    if (bg != COLOUR_NONE)
-    {
-        bbox_t bbox;
-        bbox = gcontext_drawfile_text_bbox(x, y, &bounds);
-        gc->rectangle_fill(gc, bg, bbox.x0, bbox.y0, bbox.x1, bbox.y1);
-    }
+    /* No box is filled behind the text, as on the screen: the background
+       colour is only for blending anti-aliased text with what is beneath */
+    (void) bg;
 
     object = calloc(1, sizeof(*object));
     if (object == NULL)

@@ -142,6 +142,10 @@ typedef struct gcontext_s {
     bounds_t (*text_getemsize)(struct gcontext_s *gc,
                                font_t);
 
+    /* Text is painted with no box filled behind it, in every back end.
+       The background colour is what anti-aliased text is blended towards
+       on the screen; the DrawFile and SVG back ends do not use it. A
+       caller wanting a box behind its text fills it itself. */
     coords_t (*text_paint)(struct gcontext_s *gc,
                            font_t handle,
                            int32_t xb, int32_t yb,

@@ -1,0 +1,262 @@
+/*******************************************************************
+ * File:        test_files
+ * Purpose:     Check that the DrawFile and SVG back ends draw what
+ *              the screen does: text with no box behind it
+ * Author:      Gerph
+ *
+ * Each check draws into a memory DrawFile or SVG (sized first, then
+ * drawn again into a buffer of that size) and examines the bytes.
+ * Text is measured with the Font Manager, so this runs on RISC OS
+ * (or Pyromaniac) with Homerton.Medium available.
+ *
+ * Usage:  test_files
+ *         Prints each check that fails, then a summary, and exits
+ *         with EXIT_FAILURE if any failed.
+ ******************************************************************/
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+
+#include "gcontext.h"
+
+#define TEST_FONT_NAME  "Homerton.Medium"
+#define TEST_FONT_SIZE  (12 * 16)
+
+/* DrawFile object types */
+#define DRAWOBJ_FONTLIST  (0)
+#define DRAWOBJ_TEXT      (1)
+#define DRAWOBJ_PATH      (2)
+#define DRAWOBJ_TRANSTEXT (12)
+
+/* The size of the DrawFile header, before the first object */
+#define DRAWFILE_HEADERSIZE (40)
+
+/* A drawing function, given the context to draw into */
+typedef void (*test_draw_t)(gcontext_t *gc);
+
+/* The kinds of output a check can draw into */
+typedef enum test_output_e {
+    test_output_drawfile,
+    test_output_svg
+} test_output_t;
+
+static int checks = 0;
+static int failures = 0;
+
+/* Called as CHECK(cond, ("format", args)); the message is a
+   parenthesised argument list as the compiler has no variadic macros */
+#define CHECK(cond, msg) \
+    do \
+    { \
+        checks++; \
+        if (!(cond)) \
+        { \
+            failures++; \
+            printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+            test_message msg; \
+        } \
+    } while (0)
+
+/*************************************************** Gerph *********
+ Function:      test_message
+ Description:   Print the message of a failed check, with a newline
+ Parameters:    fmt = printf format, and its arguments
+ Returns:       none
+ ******************************************************************/
+static void test_message(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    vprintf(fmt, args);
+    va_end(args);
+    printf("\n");
+}
+
+/*************************************************** Gerph *********
+ Function:      test_readword
+ Description:   Read a little-endian word from a buffer
+ Parameters:    data-> the buffer
+                offset = the byte offset of the word
+ Returns:       the word
+ ******************************************************************/
+static int32_t test_readword(const unsigned char *data, size_t offset)
+{
+    return (int32_t) ((uint32_t) data[offset] |
+                      ((uint32_t) data[offset + 1] << 8) |
+                      ((uint32_t) data[offset + 2] << 16) |
+                      ((uint32_t) data[offset + 3] << 24));
+}
+
+/*************************************************** Gerph *********
+ Function:      test_render
+ Description:   Draw into a memory DrawFile or SVG: once to find the
+                size, then into a buffer of that size
+ Parameters:    output = the kind of output
+                draw = the function which draws
+                sizep-> receives the size of the data
+ Returns:       the data (to be freed by the caller, with a zero byte
+                after it), or NULL if it failed
+ ******************************************************************/
+static unsigned char *test_render(test_output_t output, test_draw_t draw,
+                                  int32_t *sizep)
+{
+    gcontext_t *gc;
+    unsigned char *buffer;
+    int32_t size;
+    int32_t written;
+
+    *sizep = 0;
+    gc = (output == test_output_drawfile) ? gcontext_initdrawfilememory(NULL, 0)
+                                          : gcontext_initsvgmemory(NULL, 0);
+    if (gc == NULL)
+        return NULL;
+    draw(gc);
+    size = (output == test_output_drawfile) ? gcontext_drawfile_datasize(gc)
+                                            : gcontext_svg_datasize(gc);
+    gcontext_destroy(gc);
+    if (size <= 0)
+        return NULL;
+
+    buffer = malloc((size_t) size + 1);
+    if (buffer == NULL)
+        return NULL;
+
+    gc = (output == test_output_drawfile)
+             ? gcontext_initdrawfilememory(buffer, (size_t) size)
+             : gcontext_initsvgmemory(buffer, (size_t) size);
+    if (gc == NULL)
+    {
+        free(buffer);
+        return NULL;
+    }
+    draw(gc);
+    written = (output == test_output_drawfile) ? gcontext_drawfile_finalise(gc)
+                                               : gcontext_svg_finalise(gc);
+    gcontext_destroy(gc);
+    if (written != size)
+    {
+        free(buffer);
+        return NULL;
+    }
+    buffer[size] = '\0';
+    *sizep = size;
+    return buffer;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_countobjects
+ Description:   Count the objects of one type in a DrawFile
+ Parameters:    data-> the DrawFile
+                size = its size
+                type = the object type to count
+ Returns:       the number of objects of that type, or -1 if the file
+                is not well formed
+ ******************************************************************/
+static int test_countobjects(const unsigned char *data, int32_t size,
+                             int32_t type)
+{
+    int32_t offset = DRAWFILE_HEADERSIZE;
+    int count = 0;
+
+    while (offset + 8 <= size)
+    {
+        int32_t objsize = test_readword(data, (size_t) offset + 4);
+        if (objsize < 8 || offset + objsize > size)
+            return -1;
+        if (test_readword(data, (size_t) offset) == type)
+            count++;
+        offset += objsize;
+    }
+    return (offset == size) ? count : -1;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_countstring
+ Description:   Count the times a string appears in some data
+ Parameters:    data-> the data, terminated by a zero byte
+                what-> the string to look for
+ Returns:       the number of times it appears
+ ******************************************************************/
+static int test_countstring(const unsigned char *data, const char *what)
+{
+    const char *at = (const char *) data;
+    int count = 0;
+
+    while ((at = strstr(at, what)) != NULL)
+    {
+        count++;
+        at += strlen(what);
+    }
+    return count;
+}
+
+/*************************************************** Gerph *********
+ Function:      test_draw_textwithbackground
+ Description:   Paint text with a background colour, as a caller does
+                when it has filled the background itself
+ Parameters:    gc-> the context to draw into
+ Returns:       none
+ ******************************************************************/
+static void test_draw_textwithbackground(gcontext_t *gc)
+{
+    font_t font;
+
+    font = gc->text_findfont(gc, TEST_FONT_NAME, TEST_FONT_SIZE,
+                             TEST_FONT_SIZE);
+    gc->text_paint(gc, font, 100, 200, COLOUR_RGB(0, 0, 255),
+                   COLOUR_RGB(255, 255, 0), "Text", GCONTEXT_ZEROTERM);
+    gc->text_paintattrib(gc, font, 100, 300, 400, 340, "Box", 3,
+                         COLOUR_RGB(0, 0, 255), COLOUR_RGB(255, 255, 0),
+                         FONTATTRIB_ALIGN_HCENTRE | FONTATTRIB_ALIGN_VCENTRE |
+                         FONTATTRIB_NOBLEND);
+    gc->text_losefont(gc, font);
+}
+
+/*************************************************** Gerph *********
+ Function:      test_textbackground
+ Description:   Check that text painted with a background colour has
+                no box drawn behind it, in either back end
+ Parameters:    none
+ Returns:       none
+ ******************************************************************/
+static void test_textbackground(void)
+{
+    unsigned char *data;
+    int32_t size;
+
+    data = test_render(test_output_drawfile, test_draw_textwithbackground,
+                       &size);
+    CHECK(data != NULL, ("DrawFile with text could not be made"));
+    if (data != NULL)
+    {
+        int text = test_countobjects(data, size, DRAWOBJ_TEXT) +
+                   test_countobjects(data, size, DRAWOBJ_TRANSTEXT);
+        int paths = test_countobjects(data, size, DRAWOBJ_PATH);
+        CHECK(text == 2, ("DrawFile has %d text objects, expected 2", text));
+        CHECK(paths == 0, ("DrawFile has %d paths behind text, expected 0",
+                           paths));
+        free(data);
+    }
+
+    data = test_render(test_output_svg, test_draw_textwithbackground, &size);
+    CHECK(data != NULL, ("SVG with text could not be made"));
+    if (data != NULL)
+    {
+        int text = test_countstring(data, "<text ");
+        int paths = test_countstring(data, "<path ");
+        CHECK(text == 2, ("SVG has %d <text> elements, expected 2", text));
+        CHECK(paths == 0, ("SVG has %d <path> elements behind text, "
+                           "expected 0", paths));
+        free(data);
+    }
+}
+
+int main(void)
+{
+    test_textbackground();
+
+    printf("test_files: %d checks, %d failed\n", checks, failures);
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
